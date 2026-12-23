@@ -90,7 +90,7 @@ public class AuthActivity extends AppCompatActivity {
                         GoogleSignInAccount acc = task.getResult(ApiException.class);
                         if (acc != null && acc.getIdToken() != null) {
                             showStatus("جاري توثيق حساب Google سحابياً...", false);
-                            AuthCredential cred = GoogleAuthProvider.credential(acc.getIdToken(), null);
+                            AuthCredential cred = GoogleAuthProvider.getCredential(acc.getIdToken(), null);
                             FirebaseAuth.getInstance().signInWithCredential(cred)
                                     .addOnSuccessListener(r -> handleGoogleUser(r.getUser()))
                                     .addOnFailureListener(e -> showStatus("فشل مصادقة Firebase: " + e.getMessage(), true));

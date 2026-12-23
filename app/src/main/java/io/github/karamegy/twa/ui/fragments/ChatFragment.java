@@ -164,14 +164,12 @@ public class ChatFragment extends Fragment {
         FirebaseFirestore.getInstance().collection("invoices")
                 .whereEqualTo("companyId", session.getCompanyId()).get()
                 .addOnSuccessListener(snap -> {
-                    StringBuilder sb = new StringBuilder("📄 تقرير فواتير العميل: " + c.name + "
-");
+                    StringBuilder sb = new StringBuilder("📄 تقرير فواتير العميل: " + c.name + "\n");
                     int count = 0;
                     for (DocumentSnapshot d : snap.getDocuments()) {
                         Models.Invoice inv = Models.Invoice.from(d.getId(), d.getData());
                         if (inv.client != null && inv.client.trim().equalsIgnoreCase(c.name.trim())) {
-                            sb.append("• ").append(inv.id).append(" — ").append(UiKit.fmtMoney(inv.total)).append(" (").append(inv.date).append(")
-");
+                            sb.append("• ").append(inv.id).append(" — ").append(UiKit.fmtMoney(inv.total)).append(" (").append(inv.date).append(")\n");
                             count++;
                         }
                     }
@@ -284,16 +282,10 @@ public class ChatFragment extends Fragment {
     }
 
     private String buildChatLogText() {
-        StringBuilder sb = new StringBuilder("💬 سجل محادثة EIDCO: " + activeTitle + "
-الشركة: " + session.getCompanyId() + "
-
-");
-        if (!pendingReport.isEmpty()) sb.append(pendingReport).append("
-
-");
+        StringBuilder sb = new StringBuilder("💬 سجل محادثة EIDCO: " + activeTitle + "\nالشركة: " + session.getCompanyId() + "\n\n");
+        if (!pendingReport.isEmpty()) sb.append(pendingReport).append("\n\n");
         for (Models.ChatMessage m : messages) {
-            sb.append("[").append(m.time).append("] ").append(m.text).append("
-");
+            sb.append("[").append(m.time).append("] ").append(m.text).append("\n");
         }
         return sb.toString();
     }

@@ -265,32 +265,22 @@ public class DashboardFragment extends Fragment {
                 if ("إيراد".equals(t.type)) inc += t.amount;
                 else if ("مصروف".equals(t.type)) exp += t.amount;
             }
-            sb.append("الإيرادات: ").append(UiKit.fmtMoney(inc)).append("
-");
-            sb.append("المصروفات: ").append(UiKit.fmtMoney(exp)).append("
-");
-            sb.append("الصافي: ").append(UiKit.fmtMoney(inc - exp)).append("
-");
+            sb.append("الإيرادات: ").append(UiKit.fmtMoney(inc)).append("\n");
+            sb.append("المصروفات: ").append(UiKit.fmtMoney(exp)).append("\n");
+            sb.append("الصافي: ").append(UiKit.fmtMoney(inc - exp)).append("\n");
             sb.append("عدد الحركات: ").append(transactions.size());
         } else if ("sales".equals(type)) {
-            sb.append("إجمالي الفواتير المسجلة: ").append(invoices.size()).append("
-");
+            sb.append("إجمالي الفواتير المسجلة: ").append(invoices.size()).append("\n");
             for (int i = Math.max(0, invoices.size() - 5); i < invoices.size(); i++) {
                 Models.Invoice inv = invoices.get(i);
-                sb.append("• ").append(inv.id).append(" (").append(inv.client).append("): ").append(UiKit.fmtMoney(inv.total)).append("
-");
+                sb.append("• ").append(inv.id).append(" (").append(inv.client).append("): ").append(UiKit.fmtMoney(inv.total)).append("\n");
             }
         } else if ("profits".equals(type)) {
-            sb.append("إجمالي صافي الأرباح: ").append(tvProfits.getText()).append("
-تُحسب الأرباح تلقائياً من فرق سعر البيع وتكلفة الشراء.");
+            sb.append("إجمالي صافي الأرباح: ").append(tvProfits.getText()).append("\nتُحسب الأرباح تلقائياً من فرق سعر البيع وتكلفة الشراء.");
         } else {
-            sb.append("عدد العملاء: ").append(clients.size()).append("
-عدد أصناف المخزن: ").append(products.size()).append("
-
-");
+            sb.append("عدد العملاء: ").append(clients.size()).append("\nعدد أصناف المخزن: ").append(products.size()).append("\n\n");
             for (int i = 0; i < Math.min(8, clients.size()); i++) {
-                sb.append("• ").append(clients.get(i).name).append(" - ").append(clients.get(i).phone).append("
-");
+                sb.append("• ").append(clients.get(i).name).append(" - ").append(clients.get(i).phone).append("\n");
             }
         }
         new AlertDialog.Builder(requireContext())
@@ -353,16 +343,11 @@ public class DashboardFragment extends Fragment {
     }
 
     private void shareSummary() {
-        String txt = "📊 *EIDCO // تقرير لوحة المؤشرات*
-"
-                + "🏢 الشركة: " + session.getCompanyId() + "
-"
-                + "🏦 الخزنة: " + tvVault.getText() + "
-"
-                + "🛍️ المبيعات: " + tvSales.getText() + "
-"
-                + "📈 الأرباح: " + tvProfits.getText() + "
-"
+        String txt = "📊 *EIDCO // تقرير لوحة المؤشرات*\n"
+                + "🏢 الشركة: " + session.getCompanyId() + "\n"
+                + "🏦 الخزنة: " + tvVault.getText() + "\n"
+                + "🛍️ المبيعات: " + tvSales.getText() + "\n"
+                + "📈 الأرباح: " + tvProfits.getText() + "\n"
                 + "👥 " + tvClientsProducts.getText();
         UiKit.shareText(requireContext(), "تقرير EIDCO", txt);
     }

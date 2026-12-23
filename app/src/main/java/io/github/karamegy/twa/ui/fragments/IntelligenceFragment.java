@@ -102,19 +102,13 @@ public class IntelligenceFragment extends Fragment {
         b2.addView(UiKit.sectionTitle(requireContext(), "📚 موسوعة المعرفة والدليل التجاري"));
         Button k1 = UiKit.button(requireContext(), "📜 دليل البطاقة التصديرية والجمارك", Color.parseColor("#4338CA"));
         k1.setOnClickListener(v -> showKnowledge("دليل التصدير والبطاقة التصديرية",
-                "1. القيد بسجل التصدير بالهيئة العامة للرقابة على الصادرات والواردات.
-2. إعداد الفاتورة المبدئية وشهادة المنشأ.
-3. تأمين السداد بالاعتماد المستندي LC أو التحويل المسبق TT."));
+                "1. القيد بسجل التصدير بالهيئة العامة للرقابة على الصادرات والواردات.\n2. إعداد الفاتورة المبدئية وشهادة المنشأ.\n3. تأمين السداد بالاعتماد المستندي LC أو التحويل المسبق TT."));
         Button k2 = UiKit.button(requireContext(), "🌾 معايير تجارة الأعلاف وسلاسل الإمداد", UiKit.C_EMERALD);
         k2.setOnClickListener(v -> showKnowledge("تجارة الأعلاف والمخازن",
-                "1. المتابعة اليومية لبورصة الذرة والصويا.
-2. ضبط الرطوبة داخل المخزن لمنع التلف.
-3. تطبيق سياسة FIFO (ما يدخل أولاً يخرج أولاً)."));
+                "1. المتابعة اليومية لبورصة الذرة والصويا.\n2. ضبط الرطوبة داخل المخزن لمنع التلف.\n3. تطبيق سياسة FIFO (ما يدخل أولاً يخرج أولاً)."));
         Button k3 = UiKit.button(requireContext(), "🧮 المعايير المحاسبية والضرائب", UiKit.C_PURPLE);
         k3.setOnClickListener(v -> showKnowledge("الدليل المحاسبي والضرائب",
-                "1. الفصل بين رصيد الخزنة النقدية وصافي أرباح المبيعات.
-2. إعداد تقارير هامش الربح شهرياً.
-3. أرشفة الفواتير وربطها بمنظومة ETA."));
+                "1. الفصل بين رصيد الخزنة النقدية وصافي أرباح المبيعات.\n2. إعداد تقارير هامش الربح شهرياً.\n3. أرشفة الفواتير وربطها بمنظومة ETA."));
         b2.addView(k1);
         b2.addView(k2);
         b2.addView(k3);
@@ -155,29 +149,18 @@ public class IntelligenceFragment extends Fragment {
             else if ("مصروف".equals(t.type)) exp += t.amount;
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("مرحباً أ/ ").append(session.getAdminName()).append(" — تحليل بيانات (").append(session.getCompanyId()).append("):
-");
-        sb.append("• المبيعات: ").append(UiKit.fmtMoney(sales)).append(" | الأرباح: ").append(UiKit.fmtMoney(profits)).append("
-");
-        sb.append("• صافي الخزنة: ").append(UiKit.fmtMoney(inc - exp)).append(" | الأصناف: ").append(products.size()).append(" | العملاء: ").append(clients.size()).append("
-
-");
+        sb.append("مرحباً أ/ ").append(session.getAdminName()).append(" — تحليل بيانات (").append(session.getCompanyId()).append("):\n");
+        sb.append("• المبيعات: ").append(UiKit.fmtMoney(sales)).append(" | الأرباح: ").append(UiKit.fmtMoney(profits)).append("\n");
+        sb.append("• صافي الخزنة: ").append(UiKit.fmtMoney(inc - exp)).append(" | الأصناف: ").append(products.size()).append(" | العملاء: ").append(clients.size()).append("\n\n");
 
         if (q.contains("تصدير") || q.contains("توسع")) {
-            sb.append("🌍 خطة التوسع والتصدير:
-1. التركيز على الأصناف الأعلى هامش ربح من بين ").append(products.size()).append(" صنف.
-2. استكمال شهادات التعبئة والبطاقة التصديرية.
-3. تأمين السداد بالاعتماد المستندي LC أو دفعة مقدمة.");
+            sb.append("🌍 خطة التوسع والتصدير:\n1. التركيز على الأصناف الأعلى هامش ربح من بين ").append(products.size()).append(" صنف.\n2. استكمال شهادات التعبئة والبطاقة التصديرية.\n3. تأمين السداد بالاعتماد المستندي LC أو دفعة مقدمة.");
         } else if (q.contains("المبيعات") || q.contains("الأرباح")) {
-            sb.append("📈 خطة مضاعفة المبيعات:
-1. تقديم عروض فواتير جملة مجمعة (كابيتر) لتسريع دوران المخزون.
-2. تنشيط تحصيل مديونيات ").append(clients.size()).append(" عميل بخصم السداد المبكر.");
+            sb.append("📈 خطة مضاعفة المبيعات:\n1. تقديم عروض فواتير جملة مجمعة (كابيتر) لتسريع دوران المخزون.\n2. تنشيط تحصيل مديونيات ").append(clients.size()).append(" عميل بخصم السداد المبكر.");
         } else if (q.contains("تكاليف") || q.contains("ديون")) {
-            sb.append("🛡️ ضبط التكاليف:
-إجمالي مصروفاتك المسجلة ").append(UiKit.fmtMoney(exp)).append("؛ يُنصح بمراجعة المصروفات غير التشغيلية وتخفيضها 15% وربط المشتريات بالطلب.");
+            sb.append("🛡️ ضبط التكاليف:\nإجمالي مصروفاتك المسجلة ").append(UiKit.fmtMoney(exp)).append("؛ يُنصح بمراجعة المصروفات غير التشغيلية وتخفيضها 15% وربط المشتريات بالطلب.");
         } else {
-            sb.append("💡 توصية مخصصة لـ (").append(q).append("):
-استغل الربط اللحظي بين المخزن والخزنة وكشف حساب العملاء لتفادي تجميد السيولة وزيادة معدل التحصيل.");
+            sb.append("💡 توصية مخصصة لـ (").append(q).append("):\nاستغل الربط اللحظي بين المخزن والخزنة وكشف حساب العملاء لتفادي تجميد السيولة وزيادة معدل التحصيل.");
         }
         tvAiAnswer.setVisibility(View.VISIBLE);
         tvAiAnswer.setText(sb.toString());
@@ -188,9 +171,7 @@ public class IntelligenceFragment extends Fragment {
         new android.app.AlertDialog.Builder(requireContext())
                 .setTitle(title)
                 .setMessage(content)
-                .setPositiveButton("⬇️ حفظ الدليل", (d, w) -> UiKit.saveTextFile(requireContext(), "EIDCO-Guide-" + UiKit.today() + ".txt", title + "
-
-" + content))
+                .setPositiveButton("⬇️ حفظ الدليل", (d, w) -> UiKit.saveTextFile(requireContext(), "EIDCO-Guide-" + UiKit.today() + ".txt", title + "\n\n" + content))
                 .setNegativeButton("إغلاق", null)
                 .show();
     }
@@ -201,20 +182,11 @@ public class IntelligenceFragment extends Fragment {
         String tool = spTool.getSelectedItem().toString();
         String out;
         if (tool.contains("سقراطي")) {
-            out = "📚 تحليل سقراطي لـ (" + topic + "):
-1. ما الفكرة الجوهرية في " + topic + " عملياً؟
-2. كيف تؤثر مباشرة على كفاءة التشغيل والربحية؟
-3. اربط المفهوم بمثال من واقع شركتك.";
+            out = "📚 تحليل سقراطي لـ (" + topic + "):\n1. ما الفكرة الجوهرية في " + topic + " عملياً؟\n2. كيف تؤثر مباشرة على كفاءة التشغيل والربحية؟\n3. اربط المفهوم بمثال من واقع شركتك.";
         } else if (tool.contains("اختبار")) {
-            out = "📝 سؤال تدريبي (" + topic + "):
-ما الركيزة الأساسية لاستقرار المشاريع؟
-أ) الإدارة العشوائية
-ب) التخطيط المالي والمخزني الدقيق (✓ الإجابة الصحيحة)
-ج) تجاهل المديونيات";
+            out = "📝 سؤال تدريبي (" + topic + "):\nما الركيزة الأساسية لاستقرار المشاريع؟\nأ) الإدارة العشوائية\nب) التخطيط المالي والمخزني الدقيق (✓ الإجابة الصحيحة)\nج) تجاهل المديونيات";
         } else {
-            out = "📇 بطاقات Flashcards (" + topic + "):
-• بطاقة 1: Business OS -> نظام يربط المخزن والفواتير والخزنة لحظياً.
-• بطاقة 2: كشف الحساب -> متابعة المديونيات لمنع تعثر السيولة.";
+            out = "📇 بطاقات Flashcards (" + topic + "):\n• بطاقة 1: Business OS -> نظام يربط المخزن والفواتير والخزنة لحظياً.\n• بطاقة 2: كشف الحساب -> متابعة المديونيات لمنع تعثر السيولة.";
         }
         tvStudyOut.setText(out);
         Map<String, Object> log = new HashMap<>();

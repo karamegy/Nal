@@ -98,8 +98,7 @@ public class AdminPanelFragment extends Fragment {
         for (Models.Account acc : accounts) {
             LinearLayout top = UiKit.row(requireContext());
             TextView tv = new TextView(requireContext());
-            tv.setText(acc.name + " • " + acc.role + "
-ID: " + acc.companyId + " | PIN: " + acc.pin);
+            tv.setText(acc.name + " • " + acc.role + "\nID: " + acc.companyId + " | PIN: " + acc.pin);
             tv.setTextColor(UiKit.C_TEXT);
             tv.setTextSize(12f);
             tv.setTypeface(null, Typeface.BOLD);
@@ -143,9 +142,7 @@ ID: " + acc.companyId + " | PIN: " + acc.pin);
         }
         for (Models.ComplaintItem cp : complaints) {
             TextView tv = new TextView(requireContext());
-            tv.setText("👤 " + cp.senderName + " (" + cp.contactInfo + ")
-" + cp.message + "
-📅 " + cp.date);
+            tv.setText("👤 " + cp.senderName + " (" + cp.contactInfo + ")\n" + cp.message + "\n📅 " + cp.date);
             tv.setTextColor(UiKit.C_TEXT);
             tv.setTextSize(12f);
             compListBox.addView(tv);

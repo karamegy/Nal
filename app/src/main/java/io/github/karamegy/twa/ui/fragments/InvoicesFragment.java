@@ -133,8 +133,7 @@ public class InvoicesFragment extends Fragment {
             b.addView(top);
 
             TextView details = new TextView(requireContext());
-            details.setText("الصنف: " + inv.productName + " | الكمية: " + inv.qty + "
-الإجمالي: " + UiKit.fmtMoney(inv.total) + " | الربح: +" + UiKit.fmtMoney(inv.profit) + " | " + inv.date);
+            details.setText("الصنف: " + inv.productName + " | الكمية: " + inv.qty + "\nالإجمالي: " + UiKit.fmtMoney(inv.total) + " | الربح: +" + UiKit.fmtMoney(inv.profit) + " | " + inv.date);
             details.setTextColor(UiKit.C_TEXT);
             details.setTextSize(12f);
             b.addView(details);
@@ -276,16 +275,11 @@ public class InvoicesFragment extends Fragment {
     }
 
     private void shareInvoice(Models.Invoice inv) {
-        String txt = "📄 *EIDCO // فاتورة مبيعات فردية*
-"
-                + "🆔 رقم: " + inv.id + "
-"
-                + "👤 العميل: " + inv.client + "
-"
-                + "📦 الصنف: " + inv.productName + " (الكمية: " + inv.qty + ")
-"
-                + "💰 الإجمالي: " + UiKit.fmtMoney(inv.total) + "
-"
+        String txt = "📄 *EIDCO // فاتورة مبيعات فردية*\n"
+                + "🆔 رقم: " + inv.id + "\n"
+                + "👤 العميل: " + inv.client + "\n"
+                + "📦 الصنف: " + inv.productName + " (الكمية: " + inv.qty + ")\n"
+                + "💰 الإجمالي: " + UiKit.fmtMoney(inv.total) + "\n"
                 + "📅 التاريخ: " + inv.date;
         UiKit.shareText(requireContext(), "فاتورة " + inv.id, txt);
     }

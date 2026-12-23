@@ -104,18 +104,14 @@ public class DocumentsFragment extends Fragment {
                     LinearLayout row = UiKit.row(requireContext());
                     TextView tv = new TextView(requireContext());
                     tv.setText("💵 " + p.clientName + " • +" + UiKit.fmtMoney(p.amount)
-                            + "
-" + p.method + " | مرجع: " + p.ref + " | " + p.date);
+                            + "\n" + p.method + " | مرجع: " + p.ref + " | " + p.date);
                     tv.setTextColor(UiKit.C_TEXT);
                     tv.setTextSize(12f);
                     tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                     Button sh = UiKit.smallButton(requireContext(), "📤", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
                     sh.setOnClickListener(v -> UiKit.shareText(requireContext(), "إيصال سداد EIDCO",
-                            "💰 دفعة سداد: " + p.clientName + "
-المبلغ: " + UiKit.fmtMoney(p.amount) + "
-الطريقة: " + p.method + "
-المرجع: " + p.ref));
+                            "💰 دفعة سداد: " + p.clientName + "\nالمبلغ: " + UiKit.fmtMoney(p.amount) + "\nالطريقة: " + p.method + "\nالمرجع: " + p.ref));
                     Button del = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
                     del.setOnClickListener(v -> FirebaseFirestore.getInstance().collection("client_payments").document(p.docId).delete());
 
@@ -135,8 +131,7 @@ public class DocumentsFragment extends Fragment {
                     LinearLayout row = UiKit.row(requireContext());
                     TextView tv = new TextView(requireContext());
                     tv.setText("📄 " + d.title + (d.clientName.isEmpty() ? "" : " (" + d.clientName + ")")
-                            + "
-[" + d.tag + "] استحقاق: " + d.expiryDate + (expired ? " ⚠️ منتهي!" : ""));
+                            + "\n[" + d.tag + "] استحقاق: " + d.expiryDate + (expired ? " ⚠️ منتهي!" : ""));
                     tv.setTextColor(expired ? UiKit.C_ROSE : UiKit.C_TEXT);
                     tv.setTextSize(12f);
                     tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

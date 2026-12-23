@@ -128,8 +128,7 @@ public class ClientsFragment extends Fragment {
 
             TextView info = new TextView(requireContext());
             info.setText("📞 " + (c.phone.isEmpty() ? "---" : c.phone) + " | 📍 " + (c.address.isEmpty() ? "---" : c.address)
-                    + "
-إجمالي المشتريات: " + UiKit.fmtMoney(purch) + " | المسدد: " + UiKit.fmtMoney(paid));
+                    + "\nإجمالي المشتريات: " + UiKit.fmtMoney(purch) + " | المسدد: " + UiKit.fmtMoney(paid));
             info.setTextColor(UiKit.C_MUTED);
             info.setTextSize(12f);
             b.addView(info);
@@ -189,30 +188,20 @@ public class ClientsFragment extends Fragment {
         double due = purch - paid;
 
         StringBuilder sb = new StringBuilder();
-        sb.append("العميل: ").append(c.name).append("
-");
-        sb.append("إجمالي المشتريات: ").append(UiKit.fmtMoney(purch)).append("
-");
-        sb.append("إجمالي المدفوعات: ").append(UiKit.fmtMoney(paid)).append("
-");
-        sb.append("المتبقي (المديونية): ").append(UiKit.fmtMoney(due)).append("
-
-");
-        sb.append("--- الفواتير ---
-");
+        sb.append("العميل: ").append(c.name).append("\n");
+        sb.append("إجمالي المشتريات: ").append(UiKit.fmtMoney(purch)).append("\n");
+        sb.append("إجمالي المدفوعات: ").append(UiKit.fmtMoney(paid)).append("\n");
+        sb.append("المتبقي (المديونية): ").append(UiKit.fmtMoney(due)).append("\n\n");
+        sb.append("--- الفواتير ---\n");
         for (Models.Invoice inv : invoices) {
             if (inv.client != null && inv.client.trim().equalsIgnoreCase(c.name.trim())) {
-                sb.append("• ").append(inv.id).append(" | +").append(UiKit.fmtMoney(inv.total)).append(" (").append(inv.date).append(")
-");
+                sb.append("• ").append(inv.id).append(" | +").append(UiKit.fmtMoney(inv.total)).append(" (").append(inv.date).append(")\n");
             }
         }
-        sb.append("
---- الدفعات المسددة ---
-");
+        sb.append("\n--- الدفعات المسددة ---\n");
         for (Models.ClientPayment p : payments) {
             if (p.clientName != null && p.clientName.trim().equalsIgnoreCase(c.name.trim())) {
-                sb.append("• ").append(p.id).append(" (").append(p.method).append(") | -").append(UiKit.fmtMoney(p.amount)).append(" (").append(p.date).append(")
-");
+                sb.append("• ").append(p.id).append(" (").append(p.method).append(") | -").append(UiKit.fmtMoney(p.amount)).append(" (").append(p.date).append(")\n");
             }
         }
 
@@ -220,8 +209,7 @@ public class ClientsFragment extends Fragment {
                 .setTitle("كشف حساب: " + c.name)
                 .setMessage(sb.toString())
                 .setPositiveButton("📄 تصدير PDF", (d, w) -> {
-                    List<String> lines = Arrays.asList(sb.toString().split("
-"));
+                    List<String> lines = Arrays.asList(sb.toString().split("\n"));
                     UiKit.exportLinesAsPdf(requireContext(), "Statement-" + c.name + ".pdf", "كشف حساب العميل - EIDCO", lines);
                 })
                 .setNeutralButton("💬 مشاركة واتساب", (d, w) -> UiKit.shareText(requireContext(), "كشف حساب " + c.name, sb.toString()))

@@ -161,8 +161,7 @@ public class MapFleetFragment extends Fragment {
         for (Models.VehicleItem v : fleet) {
             LinearLayout r = UiKit.row(requireContext());
             TextView tv = new TextView(requireContext());
-            tv.setText("🚛 " + v.name + " [" + v.plate + "]
-📍 " + v.lat + ", " + v.lng + " | " + v.speed + " كم/س");
+            tv.setText("🚛 " + v.name + " [" + v.plate + "]\n📍 " + v.lat + ", " + v.lng + " | " + v.speed + " كم/س");
             tv.setTextSize(12f);
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             Button bFocus = UiKit.smallButton(requireContext(), "🎯", Color.parseColor("#D1FAE5"), UiKit.C_EMERALD);
@@ -180,8 +179,7 @@ public class MapFleetFragment extends Fragment {
         for (Models.ShipmentItem s : shipments) {
             LinearLayout r = UiKit.row(requireContext());
             TextView tv = new TextView(requireContext());
-            tv.setText("📦 " + s.code + " • " + s.receiver + "
-الحالة: " + s.status + " | " + s.lat + ", " + s.lng);
+            tv.setText("📦 " + s.code + " • " + s.receiver + "\nالحالة: " + s.status + " | " + s.lat + ", " + s.lng);
             tv.setTextSize(12f);
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             Button bTog = UiKit.smallButton(requireContext(), "🔄", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);

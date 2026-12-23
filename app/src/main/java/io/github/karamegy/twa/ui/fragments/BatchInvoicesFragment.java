@@ -122,10 +122,8 @@ public class BatchInvoicesFragment extends Fragment {
 
             TextView info = new TextView(requireContext());
             info.setText("الدفع: " + inv.paymentType + " | الأصناف: " + inv.items.size()
-                    + "
-العنوان: " + (inv.deliveryAddress.isEmpty() ? "عنوان المحل" : inv.deliveryAddress)
-                    + "
-الإجمالي: " + UiKit.fmtMoney(inv.total) + " | الربح: +" + UiKit.fmtMoney(inv.profit) + " | " + inv.date);
+                    + "\nالعنوان: " + (inv.deliveryAddress.isEmpty() ? "عنوان المحل" : inv.deliveryAddress)
+                    + "\nالإجمالي: " + UiKit.fmtMoney(inv.total) + " | الربح: +" + UiKit.fmtMoney(inv.profit) + " | " + inv.date);
             info.setTextColor(UiKit.C_TEXT);
             info.setTextSize(12f);
             b.addView(info);
@@ -228,8 +226,7 @@ public class BatchInvoicesFragment extends Fragment {
             double sum = 0;
             for (Models.InvoiceItem ci : cart) {
                 sum += ci.subtotal;
-                sb.append("• ").append(ci.prodName).append(" × ").append(ci.qty).append(" = ").append(UiKit.fmtMoney(ci.subtotal)).append("
-");
+                sb.append("• ").append(ci.prodName).append(" × ").append(ci.qty).append(" = ").append(UiKit.fmtMoney(ci.subtotal)).append("\n");
             }
             sb.append("الإجمالي: ").append(UiKit.fmtMoney(sum));
             tvCart.setText(sb.toString());
@@ -362,19 +359,13 @@ public class BatchInvoicesFragment extends Fragment {
 
     private void shareBatch(Models.Invoice inv) {
         StringBuilder sb = new StringBuilder();
-        sb.append("📦 *EIDCO B2B // طلب شحنة كابيتر*
-");
-        sb.append("🆔 رقم: ").append(inv.id).append("
-");
-        sb.append("🏪 العميل: ").append(inv.client).append("
-");
-        sb.append("📍 العنوان: ").append(inv.deliveryAddress).append("
-");
-        sb.append("💳 السداد: ").append(inv.paymentType).append(" | الحالة: ").append(inv.orderStatus).append("
-");
+        sb.append("📦 *EIDCO B2B // طلب شحنة كابيتر*\n");
+        sb.append("🆔 رقم: ").append(inv.id).append("\n");
+        sb.append("🏪 العميل: ").append(inv.client).append("\n");
+        sb.append("📍 العنوان: ").append(inv.deliveryAddress).append("\n");
+        sb.append("💳 السداد: ").append(inv.paymentType).append(" | الحالة: ").append(inv.orderStatus).append("\n");
         for (Models.InvoiceItem it : inv.items) {
-            sb.append("• ").append(it.prodName).append(" × ").append(it.qty).append(" = ").append(UiKit.fmtMoney(it.subtotal)).append("
-");
+            sb.append("• ").append(it.prodName).append(" × ").append(it.qty).append(" = ").append(UiKit.fmtMoney(it.subtotal)).append("\n");
         }
         sb.append("💰 *الإجمالي المطلوب: ").append(UiKit.fmtMoney(inv.total)).append("*");
         UiKit.shareText(requireContext(), "طلب كابيتر " + inv.id, sb.toString());

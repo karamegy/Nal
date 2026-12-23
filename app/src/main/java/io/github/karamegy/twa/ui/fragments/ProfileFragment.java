@@ -53,8 +53,7 @@ public class ProfileFragment extends Fragment {
         b1.addView(UiKit.sectionTitle(requireContext(), "👤 بيانات الملف الشخصي والحساب"));
 
         TextView tvRole = new TextView(requireContext());
-        tvRole.setText("الدور: " + session.getRole() + "
-معرف الشركة المعزول: " + session.getCompanyId());
+        tvRole.setText("الدور: " + session.getRole() + "\nمعرف الشركة المعزول: " + session.getCompanyId());
         tvRole.setTextColor(UiKit.C_PRIMARY);
         tvRole.setTextSize(12f);
         tvRole.setTypeface(null, Typeface.BOLD);
@@ -118,20 +117,13 @@ public class ProfileFragment extends Fragment {
             if ("إيراد".equals(t.type)) inc += t.amount;
             else if ("مصروف".equals(t.type)) exp += t.amount;
         }
-        String sum = "📊 *موجز أعمال منظومة EIDCO*
-"
-                + "👤 المدير المسؤول: " + etName.getText().toString().trim() + "
-"
-                + "🏢 العملاء: " + clients.size() + " جهة
-"
-                + "📦 أصناف المخزن: " + products.size() + " صنف
-"
-                + "💰 إجمالي المبيعات: " + UiKit.fmtMoney(sales) + "
-"
-                + "📈 صافي الأرباح: " + UiKit.fmtMoney(profits) + "
-"
-                + "💵 صافي الخزنة: " + UiKit.fmtMoney(inc - exp) + "
-"
+        String sum = "📊 *موجز أعمال منظومة EIDCO*\n"
+                + "👤 المدير المسؤول: " + etName.getText().toString().trim() + "\n"
+                + "🏢 العملاء: " + clients.size() + " جهة\n"
+                + "📦 أصناف المخزن: " + products.size() + " صنف\n"
+                + "💰 إجمالي المبيعات: " + UiKit.fmtMoney(sales) + "\n"
+                + "📈 صافي الأرباح: " + UiKit.fmtMoney(profits) + "\n"
+                + "💵 صافي الخزنة: " + UiKit.fmtMoney(inc - exp) + "\n"
                 + "📅 التاريخ: " + UiKit.today();
         etSummary.setText(sum);
         UiKit.toast(requireContext(), "✨ تم توليد الموجز المالي بنجاح");

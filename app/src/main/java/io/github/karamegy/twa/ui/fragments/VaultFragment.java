@@ -148,8 +148,7 @@ public class VaultFragment extends Fragment {
             b.addView(top);
 
             TextView desc = new TextView(requireContext());
-            desc.setText(t.desc + (t.clientName.isEmpty() ? "" : "
-العميل: " + t.clientName) + " • " + t.date);
+            desc.setText(t.desc + (t.clientName.isEmpty() ? "" : "\nالعميل: " + t.clientName) + " • " + t.date);
             desc.setTextColor(UiKit.C_MUTED);
             desc.setTextSize(12f);
             b.addView(desc);

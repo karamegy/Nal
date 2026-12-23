@@ -136,8 +136,7 @@ public class InventoryFragment extends Fragment {
             TextView sub = new TextView(requireContext());
             sub.setText("شراء: " + UiKit.fmtMoney(pr.buyPrice) + " | بيع: " + UiKit.fmtMoney(pr.sellPrice)
                     + " | قيمة المخزون: " + UiKit.fmtMoney(pr.qty * pr.sellPrice)
-                    + (pr.barcode.isEmpty() ? "" : "
-باركود: " + pr.barcode));
+                    + (pr.barcode.isEmpty() ? "" : "\nباركود: " + pr.barcode));
             sub.setTextColor(UiKit.C_MUTED);
             sub.setTextSize(12f);
             b.addView(sub);
@@ -241,8 +240,7 @@ public class InventoryFragment extends Fragment {
     }
 
     private void shareInventory() {
-        UiKit.shareText(requireContext(), "تقرير مخزون EIDCO", "📦 *تقرير المخزون*
-" + tvSummary.getText());
+        UiKit.shareText(requireContext(), "تقرير مخزون EIDCO", "📦 *تقرير المخزون*\n" + tvSummary.getText());
     }
 
     private double parseD(String s) {

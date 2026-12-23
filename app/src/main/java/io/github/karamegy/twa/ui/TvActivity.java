@@ -148,9 +148,7 @@ public class TvActivity extends AppCompatActivity {
 
         // Standby overlay
         tvStandby = new TextView(this);
-        tvStandby.setText("⏻
-EIDCO OLED 4K • STANDBY MODE
-اضغط على زر الطاقة لإعادة البث");
+        tvStandby.setText("⏻\nEIDCO OLED 4K • STANDBY MODE\nاضغط على زر الطاقة لإعادة البث");
         tvStandby.setTextColor(Color.parseColor("#94A3B8"));
         tvStandby.setGravity(Gravity.CENTER);
         tvStandby.setTextSize(15f);
@@ -259,8 +257,7 @@ EIDCO OLED 4K • STANDBY MODE
             }
         } else if ("profile".equals(currentChannel)) {
             addDarkTitle("👤 القناة 06 — الملف الشخصي والحساب");
-            addDarkCard(session.getAdminName(), "الدور: " + session.getRole() + "
-معرف الشركة: " + session.getCompanyId(), UiKit.C_PRIMARY);
+            addDarkCard(session.getAdminName(), "الدور: " + session.getRole() + "\nمعرف الشركة: " + session.getCompanyId(), UiKit.C_PRIMARY);
         } else if ("vault".equals(currentChannel)) {
             addDarkTitle("🏦 القناة 07 — أحدث حركات الخزنة (" + transactions.size() + ")");
             int start = Math.max(0, transactions.size() - 6);

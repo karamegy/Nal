@@ -127,11 +127,9 @@ public class AccountsTreeFragment extends Fragment {
                 c++;
                 LinearLayout row = UiKit.row(requireContext());
                 TextView tv = new TextView(requireContext());
-                tv.setText("[" + n.code + "] " + n.title + "
-المبلغ: " + UiKit.fmtMoney(n.amount)
+                tv.setText("[" + n.code + "] " + n.title + "\nالمبلغ: " + UiKit.fmtMoney(n.amount)
                         + (n.clientName.isEmpty() ? "" : " | العميل: " + n.clientName)
-                        + (n.notes.isEmpty() ? "" : "
-" + n.notes));
+                        + (n.notes.isEmpty() ? "" : "\n" + n.notes));
                 tv.setTextSize(12f);
                 tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 Button del = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);

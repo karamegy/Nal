@@ -1,0 +1,2 @@
+-keep class io.github.karamegy.twa.data.** { *; }
+-keepattributes *Annotation*

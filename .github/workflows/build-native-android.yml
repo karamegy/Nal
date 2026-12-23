@@ -1,0 +1,66 @@
+name: Build EIDCO Pure Native Android
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Signed Release APK & AAB
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Building Signed Release APK & AAB..."
+            echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > app/signing.keystore
+            gradle assembleRelease bundleRelease --no-daemon --no-parallel \
+              -Pandroid.injected.signing.store.file=$(pwd)/app/signing.keystore \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          else
+            echo "Building Debug APK & AAB..."
+            gradle assembleDebug bundleDebug --no-daemon --no-parallel
+          fi
+
+          FIRST_APK=$(find app/build/outputs -type f -name "*.apk" | head -n 1)
+          FIRST_AAB=$(find app/build/outputs -type f -name "*.aab" | head -n 1)
+          if [ -n "$FIRST_APK" ]; then cp "$FIRST_APK" ./EIDCO-OS-app.apk; fi
+          if [ -n "$FIRST_AAB" ]; then cp "$FIRST_AAB" ./EIDCO-OS-app.aab; fi
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EIDCO-OS-APK-Release
+          path: EIDCO-OS-app.apk
+
+      - name: Upload AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EIDCO-OS-AAB-Release
+          path: EIDCO-OS-app.aab
+
+      - name: Clean Up Signing Key
+        if: always()
+        run: rm -f app/signing.keystore signing.keystore

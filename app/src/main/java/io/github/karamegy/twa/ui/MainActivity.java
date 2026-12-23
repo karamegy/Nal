@@ -5,13 +5,17 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
 import androidx.core.view.GravityCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 
@@ -66,6 +70,33 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         tvRssTicker = findViewById(R.id.tvRssTicker);
         tvCompanyBanner = findViewById(R.id.tvCompanyBanner);
 
+        // حل مشكلة تداخل شريط الساعة وأزرار التنقل في Android 15/16 (SDK 36 Edge-to-Edge)
+        View rssBar = findViewById(R.id.rssBar);
+        View fragBox = findViewById(R.id.fragmentContainer);
+        View fabTv = findViewById(R.id.btnFloatingTv);
+        int basePadH = UiKit.dp(this, 10);
+        int basePadV = UiKit.dp(this, 6);
+        int baseFabMargin = UiKit.dp(this, 18);
+
+        ViewCompat.setOnApplyWindowInsetsListener(drawerLayout, (v, insets) -> {
+            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            if (rssBar != null) {
+                rssBar.setPadding(basePadH, basePadV + sys.top, basePadH, basePadV);
+            }
+            if (fragBox != null) {
+                fragBox.setPadding(0, 0, 0, sys.bottom);
+            }
+            if (fabTv != null && fabTv.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) fabTv.getLayoutParams();
+                lp.bottomMargin = baseFabMargin + sys.bottom;
+                fabTv.setLayoutParams(lp);
+            }
+            if (navView != null) {
+                navView.setPadding(0, sys.top, 0, sys.bottom);
+            }
+            return insets;
+        });
+
         setSupportActionBar(toolbar);
         ActionBarDrawerToggle toggle = new ActionBarDrawerToggle(
                 this, drawerLayout, toolbar, android.R.string.ok, android.R.string.cancel);
@@ -83,7 +114,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
 
         tvCompanyBanner.setText("معرف الشركة: " + session.getCompanyId() + " • " + session.getAdminName());
         findViewById(R.id.btnQuickLock).setOnClickListener(v -> lockAndExit());
-        findViewById(R.id.btnFloatingTv).setOnClickListener(v -> {
+        fabTv.setOnClickListener(v -> {
             UiKit.haptic(this);
             startActivity(new Intent(this, TvActivity.class));
         });

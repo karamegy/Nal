@@ -3,8 +3,10 @@ package io.github.karamegy.twa.ui.fragments;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -54,7 +56,7 @@ public class BatchInvoicesFragment extends Fragment {
         View page = UiKit.pageScroll(requireContext(), root);
 
         LinearLayout topBtns = UiKit.row(requireContext());
-        Button btnNew = UiKit.button(requireContext(), "➕ إنشاء طلب جملة كابيتر جديد", UiKit.C_PRIMARY);
+        Button btnNew = UiKit.button(requireContext(), "➕ طلب جملة كابيتر جديد", UiKit.C_PRIMARY);
         btnNew.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         btnNew.setOnClickListener(v -> openNewBatchDialog());
 
@@ -69,10 +71,12 @@ public class BatchInvoicesFragment extends Fragment {
         tvShipping = new TextView(requireContext());
         tvDelivered = new TextView(requireContext());
 
-        root.addView(UiKit.kpiCard(requireContext(), "إجمالي طلبات الجملة", tvTotal, UiKit.C_PRIMARY));
-        root.addView(UiKit.kpiCard(requireContext(), "قيد التجهيز والتجميع", tvPending, UiKit.C_AMBER));
-        root.addView(UiKit.kpiCard(requireContext(), "مع السائق (قيد التوصيل)", tvShipping, UiKit.C_CYAN));
-        root.addView(UiKit.kpiCard(requireContext(), "تم التسليم والتحصيل", tvDelivered, UiKit.C_EMERALD));
+        root.addView(UiKit.kpiGrid(
+                requireContext(),
+                new String[]{"إجمالي الجملة", "قيد التجهيز", "مع السائق", "تم التسليم"},
+                new TextView[]{tvTotal, tvPending, tvShipping, tvDelivered},
+                new int[]{UiKit.C_PRIMARY, UiKit.C_AMBER, UiKit.C_CYAN, UiKit.C_EMERALD}
+        ));
 
         listBox = new LinearLayout(requireContext());
         listBox.setOrientation(LinearLayout.VERTICAL);
@@ -111,8 +115,8 @@ public class BatchInvoicesFragment extends Fragment {
 
             LinearLayout top = UiKit.row(requireContext());
             TextView tvId = new TextView(requireContext());
-            tvId.setText(inv.id + " • " + inv.client);
-            tvId.setTextColor(UiKit.C_PRIMARY);
+            tvId.setText(inv.id + "  •  " + inv.client);
+            tvId.setTextColor(UiKit.C_PRIMARY_DARK);
             tvId.setTextSize(14f);
             tvId.setTypeface(null, Typeface.BOLD);
             tvId.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -121,17 +125,43 @@ public class BatchInvoicesFragment extends Fragment {
             b.addView(top);
 
             TextView info = new TextView(requireContext());
-            info.setText("الدفع: " + inv.paymentType + " | الأصناف: " + inv.items.size()
-                    + "\nالعنوان: " + (inv.deliveryAddress.isEmpty() ? "عنوان المحل" : inv.deliveryAddress)
-                    + "\nالإجمالي: " + UiKit.fmtMoney(inv.total) + " | الربح: +" + UiKit.fmtMoney(inv.profit) + " | " + inv.date);
-            info.setTextColor(UiKit.C_TEXT);
-            info.setTextSize(12f);
+            info.setText("💳 " + inv.paymentType + "  |  📦 " + inv.items.size() + " أصناف  |  📅 " + inv.date
+                    + (inv.deliveryAddress.isEmpty() ? "" : "\n📍 " + inv.deliveryAddress));
+            info.setTextColor(UiKit.C_MUTED);
+            info.setTextSize(11.5f);
             b.addView(info);
+
+            LinearLayout fin = new LinearLayout(requireContext());
+            fin.setOrientation(LinearLayout.HORIZONTAL);
+            fin.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable fBg = new GradientDrawable();
+            fBg.setColor(Color.parseColor("#F8FAFC"));
+            fBg.setCornerRadius(UiKit.dp(requireContext(), 10));
+            fin.setBackground(fBg);
+            fin.setPadding(UiKit.dp(requireContext(), 10), UiKit.dp(requireContext(), 7), UiKit.dp(requireContext(), 10), UiKit.dp(requireContext(), 7));
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flp.topMargin = UiKit.dp(requireContext(), 6);
+            fin.setLayoutParams(flp);
+
+            TextView tvTot = new TextView(requireContext());
+            tvTot.setText("الإجمالي: " + UiKit.fmtMoney(inv.total));
+            tvTot.setTextColor(UiKit.C_PRIMARY);
+            tvTot.setTextSize(13.5f);
+            tvTot.setTypeface(null, Typeface.BOLD);
+            tvTot.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvProf = UiKit.badge(requireContext(), "الربح: +" + UiKit.fmtMoney(inv.profit), Color.parseColor("#D1FAE5"), UiKit.C_EMERALD);
+            fin.addView(tvTot);
+            fin.addView(tvProf);
+            b.addView(fin);
 
             LinearLayout acts = UiKit.row(requireContext());
             acts.setPadding(0, UiKit.dp(requireContext(), 8), 0, 0);
 
-            Button btnStatus = UiKit.smallButton(requireContext(), "🚚 تغيير الحالة", Color.parseColor("#FEF3C7"), Color.parseColor("#B45309"));
+            Button btnView = UiKit.smallButton(requireContext(), "👁️ معاينة / PDF", UiKit.C_PRIMARY, Color.WHITE);
+            btnView.setOnClickListener(v -> UiKit.showInvoicePreviewDialog(requireContext(), inv, session.getCompanyId()));
+
+            Button btnStatus = UiKit.smallButton(requireContext(), "🚚 الحالة", Color.parseColor("#FEF3C7"), Color.parseColor("#B45309"));
             btnStatus.setOnClickListener(v -> changeStatusDialog(inv));
 
             Button btnEta = UiKit.smallButton(requireContext(), inv.etaSubmitted ? "ETA ✓" : "🏛️ ETA", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
@@ -143,22 +173,16 @@ public class BatchInvoicesFragment extends Fragment {
                 }
             });
 
-            Button btnPdf = UiKit.smallButton(requireContext(), "📄 PDF", UiKit.C_PRIMARY, Color.WHITE);
-            btnPdf.setOnClickListener(v -> exportBatchPdf(inv));
-
-            Button btnShare = UiKit.smallButton(requireContext(), "💬 واتساب", UiKit.C_EMERALD, Color.WHITE);
-            btnShare.setOnClickListener(v -> shareBatch(inv));
-
             Button btnDel = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
             btnDel.setOnClickListener(v -> deleteBatch(inv));
 
+            acts.addView(btnView);
             acts.addView(btnStatus);
             acts.addView(btnEta);
-            acts.addView(btnPdf);
-            acts.addView(btnShare);
             acts.addView(btnDel);
             b.addView(acts);
 
+            c.setOnClickListener(v -> UiKit.showInvoicePreviewDialog(requireContext(), inv, session.getCompanyId()));
             listBox.addView(c);
         }
     }
@@ -178,7 +202,7 @@ public class BatchInvoicesFragment extends Fragment {
         List<String> clientNames = new ArrayList<>();
         for (Models.Client c : clients) clientNames.add(c.name);
         List<String> prodLabels = new ArrayList<>();
-        for (Models.Product pr : products) prodLabels.add(pr.name + " (" + pr.sellPrice + " ج.م | متاح: " + pr.qty + ")");
+        for (Models.Product pr : products) prodLabels.add(pr.name + " (" + UiKit.fmtMoney(pr.sellPrice) + " | متاح: " + UiKit.fmtQty(pr.qty) + ")");
 
         box.addView(UiKit.label(requireContext(), "المحل / العميل"));
         Spinner spClient = UiKit.spinner(requireContext(), clientNames);
@@ -226,7 +250,7 @@ public class BatchInvoicesFragment extends Fragment {
             double sum = 0;
             for (Models.InvoiceItem ci : cart) {
                 sum += ci.subtotal;
-                sb.append("• ").append(ci.prodName).append(" × ").append(ci.qty).append(" = ").append(UiKit.fmtMoney(ci.subtotal)).append("\n");
+                sb.append("• ").append(ci.prodName).append(" × ").append(UiKit.fmtQty(ci.qty)).append(" = ").append(UiKit.fmtMoney(ci.subtotal)).append("\n");
             }
             sb.append("الإجمالي: ").append(UiKit.fmtMoney(sum));
             tvCart.setText(sb.toString());
@@ -328,22 +352,6 @@ public class BatchInvoicesFragment extends Fragment {
                 .show();
     }
 
-    private void exportBatchPdf(Models.Invoice inv) {
-        List<String> lines = new ArrayList<>();
-        lines.add("رقم الشحنة: " + inv.id);
-        lines.add("المحل / العميل: " + inv.client);
-        lines.add("العنوان: " + inv.deliveryAddress);
-        lines.add("طريقة السداد: " + inv.paymentType + " | الحالة: " + inv.orderStatus);
-        lines.add("-----------------------------------------");
-        for (Models.InvoiceItem it : inv.items) {
-            lines.add("• " + it.prodName + " | كمية: " + it.qty + " | إجمالي: " + UiKit.fmtMoney(it.subtotal));
-        }
-        lines.add("-----------------------------------------");
-        lines.add("الخصم: " + UiKit.fmtMoney(inv.discount));
-        lines.add("المبلغ المطلوب تحصيله: " + UiKit.fmtMoney(inv.total));
-        UiKit.exportLinesAsPdf(requireContext(), "EIDCO-Order-" + inv.id + ".pdf", "إذن تسليم وشحنة جملة - EIDCO B2B", lines);
-    }
-
     private void exportDriverWaybillPdf() {
         List<String> lines = new ArrayList<>();
         lines.add("معرف الشركة: " + session.getCompanyId() + " | التاريخ: " + UiKit.today());
@@ -355,20 +363,6 @@ public class BatchInvoicesFragment extends Fragment {
             }
         }
         UiKit.exportLinesAsPdf(requireContext(), "EIDCO-Waybill-" + UiKit.today() + ".pdf", "بيان خط سير السائق والشحنات", lines);
-    }
-
-    private void shareBatch(Models.Invoice inv) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("📦 *EIDCO B2B // طلب شحنة كابيتر*\n");
-        sb.append("🆔 رقم: ").append(inv.id).append("\n");
-        sb.append("🏪 العميل: ").append(inv.client).append("\n");
-        sb.append("📍 العنوان: ").append(inv.deliveryAddress).append("\n");
-        sb.append("💳 السداد: ").append(inv.paymentType).append(" | الحالة: ").append(inv.orderStatus).append("\n");
-        for (Models.InvoiceItem it : inv.items) {
-            sb.append("• ").append(it.prodName).append(" × ").append(it.qty).append(" = ").append(UiKit.fmtMoney(it.subtotal)).append("\n");
-        }
-        sb.append("💰 *الإجمالي المطلوب: ").append(UiKit.fmtMoney(inv.total)).append("*");
-        UiKit.shareText(requireContext(), "طلب كابيتر " + inv.id, sb.toString());
     }
 
     private void deleteBatch(Models.Invoice inv) {

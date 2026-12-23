@@ -3,16 +3,19 @@ package io.github.karamegy.twa.ui.fragments;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -128,7 +131,7 @@ public class ClientsFragment extends Fragment {
 
             TextView info = new TextView(requireContext());
             info.setText("📞 " + (c.phone.isEmpty() ? "---" : c.phone) + " | 📍 " + (c.address.isEmpty() ? "---" : c.address)
-                    + "\nإجمالي المشتريات: " + UiKit.fmtMoney(purch) + " | المسدد: " + UiKit.fmtMoney(paid));
+                    + "\nالمشتريات: " + UiKit.fmtMoney(purch) + "  •  المسدد: " + UiKit.fmtMoney(paid));
             info.setTextColor(UiKit.C_MUTED);
             info.setTextSize(12f);
             b.addView(info);
@@ -182,39 +185,284 @@ public class ClientsFragment extends Fragment {
                 .show();
     }
 
+    private LinearLayout statMiniBox(String title, String val, int bgColor, int textColor) {
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(UiKit.dp(requireContext(), 12));
+        box.setBackground(bg);
+        int p = UiKit.dp(requireContext(), 8);
+        box.setPadding(p, p, p, p);
+
+        TextView t1 = new TextView(requireContext());
+        t1.setText(title);
+        t1.setTextColor(UiKit.C_MUTED);
+        t1.setTextSize(10f);
+        t1.setGravity(Gravity.CENTER);
+        t1.setTypeface(null, Typeface.BOLD);
+
+        TextView t2 = new TextView(requireContext());
+        t2.setText(val);
+        t2.setTextColor(textColor);
+        t2.setTextSize(12.5f);
+        t2.setGravity(Gravity.CENTER);
+        t2.setTypeface(null, Typeface.BOLD);
+
+        box.addView(t1);
+        box.addView(t2);
+        return box;
+    }
+
     private void openStatementDialog(Models.Client c) {
+        UiKit.haptic(requireContext());
         double purch = calcPurchases(c);
         double paid = calcPaid(c);
         double due = purch - paid;
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("العميل: ").append(c.name).append("\n");
-        sb.append("إجمالي المشتريات: ").append(UiKit.fmtMoney(purch)).append("\n");
-        sb.append("إجمالي المدفوعات: ").append(UiKit.fmtMoney(paid)).append("\n");
-        sb.append("المتبقي (المديونية): ").append(UiKit.fmtMoney(due)).append("\n\n");
-        sb.append("--- الفواتير ---\n");
-        for (Models.Invoice inv : invoices) {
-            if (inv.client != null && inv.client.trim().equalsIgnoreCase(c.name.trim())) {
-                sb.append("• ").append(inv.id).append(" | +").append(UiKit.fmtMoney(inv.total)).append(" (").append(inv.date).append(")\n");
-            }
+        LinearLayout outer = new LinearLayout(requireContext());
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(UiKit.C_BG);
+        outer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int op = UiKit.dp(requireContext(), 12);
+        outer.setPadding(op, op, op, op);
+
+        // Printable Statement Container
+        LinearLayout printArea = new LinearLayout(requireContext());
+        printArea.setOrientation(LinearLayout.VERTICAL);
+        printArea.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        GradientDrawable pBg = new GradientDrawable();
+        pBg.setColor(Color.WHITE);
+        pBg.setCornerRadius(UiKit.dp(requireContext(), 16));
+        pBg.setStroke(UiKit.dp(requireContext(), 1), UiKit.C_BORDER);
+        printArea.setBackground(pBg);
+        int pp = UiKit.dp(requireContext(), 14);
+        printArea.setPadding(pp, pp, pp, pp);
+
+        // Header
+        TextView tvTitle = new TextView(requireContext());
+        tvTitle.setText("📑 كشف حساب العميل: " + c.name);
+        tvTitle.setTextColor(UiKit.C_TEXT);
+        tvTitle.setTextSize(16f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        printArea.addView(tvTitle);
+
+        TextView tvSub = new TextView(requireContext());
+        tvSub.setText("EIDCO Business OS • " + session.getCompanyId() + " • " + UiKit.today()
+                + (c.phone.isEmpty() ? "" : "\n📞 " + c.phone)
+                + (c.address.isEmpty() ? "" : "  |  📍 " + c.address));
+        tvSub.setTextColor(UiKit.C_MUTED);
+        tvSub.setTextSize(11f);
+        tvSub.setPadding(0, UiKit.dp(requireContext(), 3), 0, UiKit.dp(requireContext(), 10));
+        printArea.addView(tvSub);
+
+        // 3 Colored Summary Boxes Row
+        LinearLayout sumRow = new LinearLayout(requireContext());
+        sumRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout b1 = statMiniBox("المشتريات", UiKit.fmtMoney(purch), Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
+        LinearLayout b2 = statMiniBox("المدفوعات", UiKit.fmtMoney(paid), Color.parseColor("#D1FAE5"), UiKit.C_EMERALD);
+        LinearLayout b3 = statMiniBox("المتبقي", UiKit.fmtMoney(due), Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
+        LinearLayout.LayoutParams slp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        slp1.setMarginEnd(UiKit.dp(requireContext(), 6));
+        b1.setLayoutParams(slp1);
+        b2.setLayoutParams(slp1);
+        b3.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sumRow.addView(b1);
+        sumRow.addView(b2);
+        sumRow.addView(b3);
+        printArea.addView(sumRow);
+
+        printArea.addView(UiKit.divider(requireContext()));
+
+        // Invoices Section
+        TextView invHdr = UiKit.sectionTitle(requireContext(), "🧾 سجل الفواتير (انقر على أي فاتورة لمعاينتها)");
+        invHdr.setTextColor(UiKit.C_PRIMARY);
+        printArea.addView(invHdr);
+
+        StringBuilder shareSb = new StringBuilder();
+        shareSb.append("📊 *EIDCO // كشف حساب العميل*\n");
+        shareSb.append("👤 العميل: *").append(c.name).append("*\n");
+        shareSb.append("💰 إجمالي المشتريات: ").append(UiKit.fmtMoney(purch)).append("\n");
+        shareSb.append("✅ إجمالي المدفوعات: ").append(UiKit.fmtMoney(paid)).append("\n");
+        shareSb.append("📌 *المتبقي (المديونية): ").append(UiKit.fmtMoney(due)).append("*\n\n--- الفواتير ---\n");
+
+        int invCount = 0;
+        for (int i = invoices.size() - 1; i >= 0; i--) {
+            Models.Invoice inv = invoices.get(i);
+            if (inv.client == null || !inv.client.trim().equalsIgnoreCase(c.name.trim())) continue;
+            invCount++;
+            shareSb.append("• ").append(inv.id).append(" | +").append(UiKit.fmtMoney(inv.total)).append(" (").append(inv.date).append(")\n");
+
+            LinearLayout row = new LinearLayout(requireContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable rBg = new GradientDrawable();
+            rBg.setColor(inv.isBatch ? Color.parseColor("#EEF2FF") : Color.parseColor("#F8FAFC"));
+            rBg.setCornerRadius(UiKit.dp(requireContext(), 10));
+            rBg.setStroke(UiKit.dp(requireContext(), 1), UiKit.C_BORDER);
+            row.setBackground(rBg);
+            int rp = UiKit.dp(requireContext(), 10);
+            row.setPadding(rp, UiKit.dp(requireContext(), 8), rp, UiKit.dp(requireContext(), 8));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = UiKit.dp(requireContext(), 6);
+            row.setLayoutParams(rlp);
+
+            LinearLayout rightCol = new LinearLayout(requireContext());
+            rightCol.setOrientation(LinearLayout.VERTICAL);
+            rightCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvId = new TextView(requireContext());
+            tvId.setText(inv.id + (inv.isBatch ? "  •  مجمعة (" + inv.items.size() + " أصناف)" : "  •  فردية"));
+            tvId.setTextColor(UiKit.C_PRIMARY_DARK);
+            tvId.setTextSize(12f);
+            tvId.setTypeface(null, Typeface.BOLD);
+
+            TextView tvDt = new TextView(requireContext());
+            tvDt.setText("📅 " + inv.date + (inv.productName.isEmpty() ? "" : "  |  " + inv.productName));
+            tvDt.setTextColor(UiKit.C_MUTED);
+            tvDt.setTextSize(10.5f);
+
+            rightCol.addView(tvId);
+            rightCol.addView(tvDt);
+
+            TextView tvAmt = new TextView(requireContext());
+            tvAmt.setText("+" + UiKit.fmtMoney(inv.total));
+            tvAmt.setTextColor(UiKit.C_PRIMARY);
+            tvAmt.setTextSize(12.5f);
+            tvAmt.setTypeface(null, Typeface.BOLD);
+
+            row.addView(rightCol);
+            row.addView(tvAmt);
+            row.setOnClickListener(v -> UiKit.showInvoicePreviewDialog(requireContext(), inv, session.getCompanyId()));
+            printArea.addView(row);
         }
-        sb.append("\n--- الدفعات المسددة ---\n");
-        for (Models.ClientPayment p : payments) {
-            if (p.clientName != null && p.clientName.trim().equalsIgnoreCase(c.name.trim())) {
-                sb.append("• ").append(p.id).append(" (").append(p.method).append(") | -").append(UiKit.fmtMoney(p.amount)).append(" (").append(p.date).append(")\n");
-            }
+        if (invCount == 0) {
+            printArea.addView(UiKit.label(requireContext(), "لا توجد فواتير مسجلة لهذا العميل."));
         }
 
-        new AlertDialog.Builder(requireContext())
-                .setTitle("كشف حساب: " + c.name)
-                .setMessage(sb.toString())
-                .setPositiveButton("📄 تصدير PDF", (d, w) -> {
-                    List<String> lines = Arrays.asList(sb.toString().split("\n"));
-                    UiKit.exportLinesAsPdf(requireContext(), "Statement-" + c.name + ".pdf", "كشف حساب العميل - EIDCO", lines);
-                })
-                .setNeutralButton("💬 مشاركة واتساب", (d, w) -> UiKit.shareText(requireContext(), "كشف حساب " + c.name, sb.toString()))
+        printArea.addView(UiKit.divider(requireContext()));
+
+        // Payments Section
+        TextView payHdr = UiKit.sectionTitle(requireContext(), "💵 سجل الدفعات المسددة");
+        payHdr.setTextColor(UiKit.C_EMERALD);
+        printArea.addView(payHdr);
+
+        shareSb.append("\n--- الدفعات المسددة ---\n");
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        int payCount = 0;
+        for (int i = payments.size() - 1; i >= 0; i--) {
+            Models.ClientPayment pay = payments.get(i);
+            boolean match = (pay.clientName != null && pay.clientName.trim().equalsIgnoreCase(c.name.trim()))
+                    || (pay.clientId != null && pay.clientId.equals(c.docId));
+            if (!match) continue;
+            payCount++;
+            shareSb.append("• ").append(pay.id).append(" (").append(pay.method).append(") | -").append(UiKit.fmtMoney(pay.amount)).append(" (").append(pay.date).append(")\n");
+
+            LinearLayout row = new LinearLayout(requireContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable rBg = new GradientDrawable();
+            rBg.setColor(Color.parseColor("#ECFDF5"));
+            rBg.setCornerRadius(UiKit.dp(requireContext(), 10));
+            rBg.setStroke(UiKit.dp(requireContext(), 1), Color.parseColor("#A7F3D0"));
+            row.setBackground(rBg);
+            int rp = UiKit.dp(requireContext(), 10);
+            row.setPadding(rp, UiKit.dp(requireContext(), 8), rp, UiKit.dp(requireContext(), 8));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = UiKit.dp(requireContext(), 6);
+            row.setLayoutParams(rlp);
+
+            LinearLayout rightCol = new LinearLayout(requireContext());
+            rightCol.setOrientation(LinearLayout.VERTICAL);
+            rightCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvPid = new TextView(requireContext());
+            tvPid.setText(pay.id + "  •  " + pay.method);
+            tvPid.setTextColor(Color.parseColor("#065F46"));
+            tvPid.setTextSize(12f);
+            tvPid.setTypeface(null, Typeface.BOLD);
+
+            TextView tvDt = new TextView(requireContext());
+            tvDt.setText("📅 " + pay.date);
+            tvDt.setTextColor(UiKit.C_MUTED);
+            tvDt.setTextSize(10.5f);
+
+            rightCol.addView(tvPid);
+            rightCol.addView(tvDt);
+
+            TextView tvAmt = new TextView(requireContext());
+            tvAmt.setText("-" + UiKit.fmtMoney(pay.amount));
+            tvAmt.setTextColor(UiKit.C_EMERALD);
+            tvAmt.setTextSize(12.5f);
+            tvAmt.setTypeface(null, Typeface.BOLD);
+            tvAmt.setPadding(UiKit.dp(requireContext(), 6), 0, UiKit.dp(requireContext(), 6), 0);
+
+            Button bDel = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
+            bDel.setOnClickListener(v -> {
+                if (pay.docId != null) {
+                    FirebaseFirestore.getInstance().collection("client_payments").document(pay.docId).delete();
+                    UiKit.toast(requireContext(), "✓ تم حذف الدفعة");
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                }
+            });
+
+            row.addView(rightCol);
+            row.addView(tvAmt);
+            row.addView(bDel);
+            printArea.addView(row);
+        }
+        if (payCount == 0) {
+            printArea.addView(UiKit.label(requireContext(), "لا توجد دفعات مسجلة بعد."));
+        }
+
+        outer.addView(printArea);
+
+        // Quick Action Buttons Footer
+        LinearLayout btns = new LinearLayout(requireContext());
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = UiKit.dp(requireContext(), 10);
+        btns.setLayoutParams(blp);
+
+        Button btnPdf = UiKit.smallButton(requireContext(), "📄 PDF", UiKit.C_PRIMARY, Color.WHITE);
+        btnPdf.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        btnPdf.setOnClickListener(v -> UiKit.exportViewAsPdf(requireContext(), printArea, "Statement-" + c.name + ".pdf"));
+
+        Button btnPng = UiKit.smallButton(requireContext(), "🖼️ صورة", UiKit.C_EMERALD, Color.WHITE);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mlp.setMarginStart(UiKit.dp(requireContext(), 5));
+        mlp.setMarginEnd(UiKit.dp(requireContext(), 5));
+        btnPng.setLayoutParams(mlp);
+        btnPng.setOnClickListener(v -> UiKit.exportViewAsPng(requireContext(), printArea, "Statement-" + c.name + ".png"));
+
+        Button btnWa = UiKit.smallButton(requireContext(), "💬 واتساب", Color.parseColor("#059669"), Color.WHITE);
+        btnWa.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        btnWa.setOnClickListener(v -> UiKit.shareText(requireContext(), "كشف حساب " + c.name, shareSb.toString()));
+
+        btns.addView(btnPdf);
+        btns.addView(btnPng);
+        btns.addView(btnWa);
+        outer.addView(btns);
+
+        Button btnPayNow = UiKit.button(requireContext(), "💵 تسجيل دفعة سداد جديدة لهذا العميل", UiKit.C_PRIMARY);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = UiKit.dp(requireContext(), 8);
+        btnPayNow.setLayoutParams(plp);
+        btnPayNow.setOnClickListener(v -> {
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
+            openPaymentDialog(c);
+        });
+        outer.addView(btnPayNow);
+
+        ScrollView sv = new ScrollView(requireContext());
+        sv.addView(outer);
+
+        dlgRef[0] = new AlertDialog.Builder(requireContext())
+                .setView(sv)
                 .setNegativeButton("إغلاق", null)
-                .show();
+                .create();
+        dlgRef[0].show();
     }
 
     private void openPaymentDialog(Models.Client c) {

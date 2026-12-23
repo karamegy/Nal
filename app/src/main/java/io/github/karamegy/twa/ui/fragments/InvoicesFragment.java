@@ -3,10 +3,12 @@ package io.github.karamegy.twa.ui.fragments;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,7 +27,6 @@ import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,10 +65,12 @@ public class InvoicesFragment extends Fragment {
         tvProfit = new TextView(requireContext());
         tvEta = new TextView(requireContext());
 
-        root.addView(UiKit.kpiCard(requireContext(), "إجمالي الفواتير الفردية", tvCount, UiKit.C_PRIMARY));
-        root.addView(UiKit.kpiCard(requireContext(), "إجمالي المبيعات الفردية", tvSales, UiKit.C_CYAN));
-        root.addView(UiKit.kpiCard(requireContext(), "صافي الأرباح المحققة", tvProfit, UiKit.C_EMERALD));
-        root.addView(UiKit.kpiCard(requireContext(), "حالة الربط الضريبي (ETA)", tvEta, UiKit.C_AMBER));
+        root.addView(UiKit.kpiGrid(
+                requireContext(),
+                new String[]{"إجمالي الفواتير", "إجمالي المبيعات", "صافي الأرباح", "الربط الضريبي ETA"},
+                new TextView[]{tvCount, tvSales, tvProfit, tvEta},
+                new int[]{UiKit.C_PRIMARY, UiKit.C_CYAN, UiKit.C_EMERALD, UiKit.C_AMBER}
+        ));
 
         etSearch = UiKit.input(requireContext(), "🔍 بحث برقم الفاتورة أو العميل أو الصنف...");
         etSearch.addTextChangedListener(new TextWatcher() {
@@ -105,7 +108,7 @@ public class InvoicesFragment extends Fragment {
         tvCount.setText(singles.size() + " فاتورة");
         tvSales.setText(UiKit.fmtMoney(totalSales));
         tvProfit.setText(UiKit.fmtMoney(totalProfit));
-        tvEta.setText(etaSent + " / " + singles.size() + " مرسلة");
+        tvEta.setText(etaSent + " / " + singles.size());
 
         listBox.removeAllViews();
         String q = etSearch.getText().toString().trim().toLowerCase();
@@ -118,10 +121,11 @@ public class InvoicesFragment extends Fragment {
             MaterialCardView c = UiKit.card(requireContext());
             LinearLayout b = UiKit.cardBody(requireContext(), c);
 
+            // Header row: Invoice ID + Client + ETA badge
             LinearLayout top = UiKit.row(requireContext());
             TextView tvId = new TextView(requireContext());
-            tvId.setText(inv.id + " • " + inv.client);
-            tvId.setTextColor(UiKit.C_PRIMARY);
+            tvId.setText(inv.id + "  •  " + inv.client);
+            tvId.setTextColor(UiKit.C_PRIMARY_DARK);
             tvId.setTextSize(14f);
             tvId.setTypeface(null, Typeface.BOLD);
             tvId.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -132,30 +136,67 @@ public class InvoicesFragment extends Fragment {
                     inv.etaSubmitted ? UiKit.C_EMERALD : Color.parseColor("#B45309")));
             b.addView(top);
 
-            TextView details = new TextView(requireContext());
-            details.setText("الصنف: " + inv.productName + " | الكمية: " + inv.qty + "\nالإجمالي: " + UiKit.fmtMoney(inv.total) + " | الربح: +" + UiKit.fmtMoney(inv.profit) + " | " + inv.date);
-            details.setTextColor(UiKit.C_TEXT);
-            details.setTextSize(12f);
-            b.addView(details);
+            // Item & Date row
+            LinearLayout mid = UiKit.row(requireContext());
+            TextView tvItem = new TextView(requireContext());
+            tvItem.setText("📦 " + inv.productName + "  ×  " + UiKit.fmtQty(inv.qty));
+            tvItem.setTextColor(UiKit.C_TEXT);
+            tvItem.setTextSize(12.5f);
+            tvItem.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView tvDate = new TextView(requireContext());
+            tvDate.setText("📅 " + inv.date);
+            tvDate.setTextColor(UiKit.C_MUTED);
+            tvDate.setTextSize(11f);
+            mid.addView(tvItem);
+            mid.addView(tvDate);
+            b.addView(mid);
 
+            // Financial strip
+            LinearLayout fin = new LinearLayout(requireContext());
+            fin.setOrientation(LinearLayout.HORIZONTAL);
+            fin.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable fBg = new GradientDrawable();
+            fBg.setColor(Color.parseColor("#F8FAFC"));
+            fBg.setCornerRadius(UiKit.dp(requireContext(), 10));
+            fin.setBackground(fBg);
+            fin.setPadding(UiKit.dp(requireContext(), 10), UiKit.dp(requireContext(), 7), UiKit.dp(requireContext(), 10), UiKit.dp(requireContext(), 7));
+
+            TextView tvTot = new TextView(requireContext());
+            tvTot.setText("الإجمالي: " + UiKit.fmtMoney(inv.total));
+            tvTot.setTextColor(UiKit.C_PRIMARY);
+            tvTot.setTextSize(13.5f);
+            tvTot.setTypeface(null, Typeface.BOLD);
+            tvTot.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvProf = UiKit.badge(requireContext(), "الربح: +" + UiKit.fmtMoney(inv.profit), Color.parseColor("#D1FAE5"), UiKit.C_EMERALD);
+            fin.addView(tvTot);
+            fin.addView(tvProf);
+            b.addView(fin);
+
+            // Clean Action Buttons
             LinearLayout acts = UiKit.row(requireContext());
             acts.setPadding(0, UiKit.dp(requireContext(), 8), 0, 0);
+
+            Button btnView = UiKit.smallButton(requireContext(), "👁️ معاينة / PDF", UiKit.C_PRIMARY, Color.WHITE);
+            btnView.setOnClickListener(v -> UiKit.showInvoicePreviewDialog(requireContext(), inv, session.getCompanyId()));
+            acts.addView(btnView);
+
             if (!inv.etaSubmitted) {
-                Button btnEta = UiKit.smallButton(requireContext(), "🏛️ ضرائب ETA", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
+                Button btnEta = UiKit.smallButton(requireContext(), "🏛️ ETA", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
                 btnEta.setOnClickListener(v -> sendEta(inv));
                 acts.addView(btnEta);
             }
-            Button btnPdf = UiKit.smallButton(requireContext(), "📄 PDF", UiKit.C_PRIMARY, Color.WHITE);
-            btnPdf.setOnClickListener(v -> exportInvoicePdf(inv));
+
             Button btnShare = UiKit.smallButton(requireContext(), "💬 واتساب", UiKit.C_EMERALD, Color.WHITE);
             btnShare.setOnClickListener(v -> shareInvoice(inv));
-            Button btnDel = UiKit.smallButton(requireContext(), "🗑️ حذف", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
+            Button btnDel = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
             btnDel.setOnClickListener(v -> deleteInvoice(inv));
 
-            acts.addView(btnPdf);
             acts.addView(btnShare);
             acts.addView(btnDel);
             b.addView(acts);
+
+            c.setOnClickListener(v -> UiKit.showInvoicePreviewDialog(requireContext(), inv, session.getCompanyId()));
             listBox.addView(c);
         }
         if (shown == 0) {
@@ -179,7 +220,7 @@ public class InvoicesFragment extends Fragment {
         List<String> clientNames = new ArrayList<>();
         for (Models.Client c : clients) clientNames.add(c.name);
         List<String> prodLabels = new ArrayList<>();
-        for (Models.Product pr : products) prodLabels.add(pr.name + " (متاح: " + pr.qty + " | " + pr.sellPrice + " ج.م)");
+        for (Models.Product pr : products) prodLabels.add(pr.name + " (متاح: " + UiKit.fmtQty(pr.qty) + " | " + UiKit.fmtMoney(pr.sellPrice) + ")");
 
         box.addView(UiKit.label(requireContext(), "اختر العميل"));
         Spinner spClient = UiKit.spinner(requireContext(), clientNames);
@@ -204,7 +245,7 @@ public class InvoicesFragment extends Fragment {
                     double qty;
                     try { qty = Double.parseDouble(etQty.getText().toString().trim()); } catch (Exception e) { qty = 0; }
                     if (qty <= 0 || qty > prod.qty) {
-                        UiKit.toast(requireContext(), "⚠️ الكمية غير صالحة أو أكبر من المخزون المتاح (" + prod.qty + ")");
+                        UiKit.toast(requireContext(), "⚠️ الكمية غير صالحة أو أكبر من المخزون المتاح (" + UiKit.fmtQty(prod.qty) + ")");
                         return;
                     }
                     String clientName = clientNames.get(spClient.getSelectedItemPosition());
@@ -214,12 +255,10 @@ public class InvoicesFragment extends Fragment {
                     String today = UiKit.today();
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
 
-                    // 1. خصم من المخزن
                     Map<String, Object> prodUpd = new HashMap<>();
                     prodUpd.put("qty", prod.qty - qty);
                     db.collection("products").document(prod.docId).update(prodUpd);
 
-                    // 2. إضافة الفاتورة
                     Map<String, Object> inv = new HashMap<>();
                     inv.put("companyId", session.getCompanyId());
                     inv.put("id", id);
@@ -235,7 +274,6 @@ public class InvoicesFragment extends Fragment {
                     inv.put("etaSubmitted", false);
                     db.collection("invoices").add(inv);
 
-                    // 3. تسجيل إيراد بالخزنة
                     Map<String, Object> tx = new HashMap<>();
                     tx.put("companyId", session.getCompanyId());
                     tx.put("id", "TX-" + (100 + new Random().nextInt(900)));
@@ -259,26 +297,11 @@ public class InvoicesFragment extends Fragment {
         });
     }
 
-    private void exportInvoicePdf(Models.Invoice inv) {
-        List<String> lines = Arrays.asList(
-                "رقم الفاتورة: " + inv.id,
-                "معرف الشركة: " + session.getCompanyId(),
-                "العميل: " + inv.client,
-                "التاريخ: " + inv.date,
-                "-----------------------------------------",
-                "الصنف: " + inv.productName,
-                "الكمية: " + inv.qty,
-                "سعر الوحدة: " + UiKit.fmtMoney(inv.unitPrice),
-                "الإجمالي النهائي: " + UiKit.fmtMoney(inv.total)
-        );
-        UiKit.exportLinesAsPdf(requireContext(), "EIDCO-" + inv.id + ".pdf", "فاتورة مبيعات معتمدة - EIDCO", lines);
-    }
-
     private void shareInvoice(Models.Invoice inv) {
         String txt = "📄 *EIDCO // فاتورة مبيعات فردية*\n"
                 + "🆔 رقم: " + inv.id + "\n"
                 + "👤 العميل: " + inv.client + "\n"
-                + "📦 الصنف: " + inv.productName + " (الكمية: " + inv.qty + ")\n"
+                + "📦 الصنف: " + inv.productName + " (الكمية: " + UiKit.fmtQty(inv.qty) + ")\n"
                 + "💰 الإجمالي: " + UiKit.fmtMoney(inv.total) + "\n"
                 + "📅 التاريخ: " + inv.date;
         UiKit.shareText(requireContext(), "فاتورة " + inv.id, txt);

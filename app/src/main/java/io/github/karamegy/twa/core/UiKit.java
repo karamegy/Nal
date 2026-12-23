@@ -1,10 +1,12 @@
 package io.github.karamegy.twa.core;
 
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -34,6 +36,7 @@ import android.widget.Toast;
 
 import com.google.android.material.card.MaterialCardView;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -44,6 +47,8 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+
+import io.github.karamegy.twa.data.Models;
 
 public class UiKit {
 
@@ -70,6 +75,13 @@ public class UiKit {
         NumberFormat nf = NumberFormat.getInstance(Locale.US);
         nf.setMaximumFractionDigits(2);
         return nf.format(amount) + " ج.م";
+    }
+
+    public static String fmtQty(double q) {
+        if (q == (long) q) return String.valueOf((long) q);
+        NumberFormat nf = NumberFormat.getInstance(Locale.US);
+        nf.setMaximumFractionDigits(2);
+        return nf.format(q);
     }
 
     public static String today() {
@@ -157,58 +169,300 @@ public class UiKit {
         saveToDownloads(ctx, fileName, "application/json", json.getBytes(StandardCharsets.UTF_8));
     }
 
-    public static void exportLinesAsPdf(Context ctx, String fileName, String title, List<String> lines) {
-        haptic(ctx);
-        PdfDocument doc = new PdfDocument();
-        Paint titlePaint = new Paint();
-        titlePaint.setColor(C_PRIMARY);
-        titlePaint.setTextSize(16f);
-        titlePaint.setFakeBoldText(true);
-        titlePaint.setTextAlign(Paint.Align.RIGHT);
-
-        Paint bodyPaint = new Paint();
-        bodyPaint.setColor(C_TEXT);
-        bodyPaint.setTextSize(11f);
-        bodyPaint.setTextAlign(Paint.Align.RIGHT);
-
-        Paint linePaint = new Paint();
-        linePaint.setColor(C_BORDER);
-        linePaint.setStrokeWidth(1f);
-
-        int pageWidth = 595;
-        int pageHeight = 842;
-        int y = 55;
-        int pageNum = 1;
-
-        PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create());
-        Canvas canvas = page.getCanvas();
-        canvas.drawText(title, pageWidth - 35, y, titlePaint);
-        y += 14;
-        canvas.drawLine(35, y, pageWidth - 35, y, linePaint);
-        y += 24;
-
-        for (String line : lines) {
-            if (y > pageHeight - 50) {
-                doc.finishPage(page);
-                pageNum++;
-                page = doc.startPage(new PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create());
-                canvas = page.getCanvas();
-                y = 50;
-            }
-            canvas.drawText(line == null ? "" : line, pageWidth - 35, y, bodyPaint);
-            y += 18;
+    public static Bitmap renderViewToBitmap(Context ctx, View view) {
+        int width = view.getWidth();
+        if (width <= 0) {
+            width = dp(ctx, 360);
         }
-        doc.finishPage(page);
+        int widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY);
+        int heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        view.measure(widthSpec, heightSpec);
+        int h = Math.max(view.getMeasuredHeight(), dp(ctx, 100));
+        view.layout(0, 0, width, h);
+        Bitmap bmp = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(Color.WHITE);
+        view.draw(c);
+        return bmp;
+    }
 
+    public static void exportViewAsPng(Context ctx, View view, String fileName) {
         try {
-            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+            Bitmap bmp = renderViewToBitmap(ctx, view);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.PNG, 95, baos);
+            bmp.recycle();
+            saveToDownloads(ctx, fileName, "image/png", baos.toByteArray());
+        } catch (Exception e) {
+            toast(ctx, "خطأ تصدير الصورة: " + e.getMessage());
+        }
+    }
+
+    public static void exportViewAsPdf(Context ctx, View view, String fileName) {
+        haptic(ctx);
+        try {
+            Bitmap bmp = renderViewToBitmap(ctx, view);
+            int pageW = 595;
+            int margin = 20;
+            int usableW = pageW - margin * 2;
+            float scale = (float) usableW / (float) bmp.getWidth();
+            int totalScaledH = (int) (bmp.getHeight() * scale);
+            int pageH = Math.max(842, totalScaledH + margin * 2);
+
+            PdfDocument doc = new PdfDocument();
+            PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(pageW, pageH, 1).create());
+            Canvas canvas = page.getCanvas();
+            canvas.drawColor(Color.WHITE);
+            canvas.save();
+            canvas.translate(margin, margin);
+            canvas.scale(scale, scale);
+            canvas.drawBitmap(bmp, 0, 0, null);
+            canvas.restore();
+            doc.finishPage(page);
+            bmp.recycle();
+
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
             doc.writeTo(baos);
             doc.close();
             saveToDownloads(ctx, fileName, "application/pdf", baos.toByteArray());
         } catch (Exception e) {
-            doc.close();
             toast(ctx, "خطأ إنشاء PDF: " + e.getMessage());
         }
+    }
+
+    public static void exportLinesAsPdf(Context ctx, String fileName, String title, List<String> lines) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(Color.WHITE);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int p = dp(ctx, 18);
+        box.setPadding(p, p, p, p);
+
+        TextView tvTitle = new TextView(ctx);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(C_PRIMARY);
+        tvTitle.setTextSize(17f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setGravity(Gravity.RIGHT);
+        box.addView(tvTitle);
+        box.addView(divider(ctx));
+
+        for (String line : lines) {
+            TextView tv = new TextView(ctx);
+            tv.setText(line == null ? "" : line);
+            tv.setTextColor(C_TEXT);
+            tv.setTextSize(12f);
+            tv.setGravity(Gravity.RIGHT);
+            tv.setPadding(0, dp(ctx, 3), 0, dp(ctx, 3));
+            box.addView(tv);
+        }
+        exportViewAsPdf(ctx, box, fileName);
+    }
+
+    public static void showInvoicePreviewDialog(Context ctx, Models.Invoice inv, String companyId) {
+        haptic(ctx);
+        LinearLayout outer = new LinearLayout(ctx);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(C_BG);
+        outer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int p = dp(ctx, 12);
+        outer.setPadding(p, p, p, p);
+
+        // Printable Invoice Card
+        LinearLayout printArea = new LinearLayout(ctx);
+        printArea.setOrientation(LinearLayout.VERTICAL);
+        printArea.setBackgroundColor(Color.WHITE);
+        printArea.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.WHITE);
+        cardBg.setCornerRadius(dp(ctx, 16));
+        cardBg.setStroke(dp(ctx, 1), C_BORDER);
+        printArea.setBackground(cardBg);
+        int pp = dp(ctx, 16);
+        printArea.setPadding(pp, pp, pp, pp);
+
+        // Header
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout hRight = new LinearLayout(ctx);
+        hRight.setOrientation(LinearLayout.VERTICAL);
+        hRight.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvBrand = new TextView(ctx);
+        tvBrand.setText(inv.isBatch ? "EIDCO B2B // فاتورة جملة معتمدة" : "EIDCO // فاتورة مبيعات معتمدة");
+        tvBrand.setTextColor(C_TEXT);
+        tvBrand.setTextSize(14f);
+        tvBrand.setTypeface(null, Typeface.BOLD);
+        hRight.addView(tvBrand);
+
+        TextView tvInvId = new TextView(ctx);
+        tvInvId.setText("رقم الفاتورة: " + inv.id);
+        tvInvId.setTextColor(C_PRIMARY);
+        tvInvId.setTextSize(12f);
+        tvInvId.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        hRight.addView(tvInvId);
+
+        TextView tvMeta = new TextView(ctx);
+        tvMeta.setText("التاريخ: " + inv.date + "\n" + companyId);
+        tvMeta.setTextColor(C_MUTED);
+        tvMeta.setTextSize(10f);
+        tvMeta.setGravity(Gravity.LEFT);
+
+        hdr.addView(hRight);
+        hdr.addView(tvMeta);
+        printArea.addView(hdr);
+        printArea.addView(divider(ctx));
+
+        // Client Box
+        LinearLayout cliBox = new LinearLayout(ctx);
+        cliBox.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cBg = new GradientDrawable();
+        cBg.setColor(Color.parseColor("#EEF2FF"));
+        cBg.setCornerRadius(dp(ctx, 10));
+        cliBox.setBackground(cBg);
+        cliBox.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8));
+        TextView tvCli = new TextView(ctx);
+        tvCli.setText("العميل: " + inv.client
+                + (inv.isBatch ? "\nالدفع: " + inv.paymentType + " | الحالة: " + inv.orderStatus : "")
+                + (inv.deliveryAddress != null && !inv.deliveryAddress.isEmpty() ? "\nالعنوان: " + inv.deliveryAddress : ""));
+        tvCli.setTextColor(C_PRIMARY_DARK);
+        tvCli.setTextSize(12f);
+        tvCli.setTypeface(null, Typeface.BOLD);
+        cliBox.addView(tvCli);
+        printArea.addView(cliBox);
+
+        // Table Header
+        LinearLayout th = new LinearLayout(ctx);
+        th.setOrientation(LinearLayout.HORIZONTAL);
+        th.setBackgroundColor(Color.parseColor("#F1F5F9"));
+        th.setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 8), dp(ctx, 8));
+        LinearLayout.LayoutParams thlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        thlp.topMargin = dp(ctx, 10);
+        th.setLayoutParams(thlp);
+        th.addView(tableCell(ctx, "الصنف", 2.2f, true, C_TEXT, Gravity.RIGHT));
+        th.addView(tableCell(ctx, "الكمية", 0.9f, true, C_TEXT, Gravity.CENTER));
+        th.addView(tableCell(ctx, "السعر", 1.2f, true, C_TEXT, Gravity.CENTER));
+        th.addView(tableCell(ctx, "الإجمالي", 1.4f, true, C_PRIMARY, Gravity.LEFT));
+        printArea.addView(th);
+
+        // Items rows
+        if (inv.items != null && !inv.items.isEmpty()) {
+            for (Models.InvoiceItem it : inv.items) {
+                LinearLayout tr = new LinearLayout(ctx);
+                tr.setOrientation(LinearLayout.HORIZONTAL);
+                tr.setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7));
+                tr.addView(tableCell(ctx, it.prodName, 2.2f, true, C_TEXT, Gravity.RIGHT));
+                tr.addView(tableCell(ctx, fmtQty(it.qty), 0.9f, false, C_TEXT, Gravity.CENTER));
+                tr.addView(tableCell(ctx, fmtQty(it.unitPrice), 1.2f, false, C_MUTED, Gravity.CENTER));
+                tr.addView(tableCell(ctx, fmtMoney(it.subtotal), 1.4f, true, C_PRIMARY, Gravity.LEFT));
+                printArea.addView(tr);
+                printArea.addView(divider(ctx));
+            }
+        } else {
+            LinearLayout tr = new LinearLayout(ctx);
+            tr.setOrientation(LinearLayout.HORIZONTAL);
+            tr.setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7));
+            String pName = (inv.productName == null || inv.productName.isEmpty()) ? "مبيعات مباشرة" : inv.productName;
+            double qty = inv.qty > 0 ? inv.qty : 1;
+            double unit = inv.unitPrice > 0 ? inv.unitPrice : inv.total;
+            tr.addView(tableCell(ctx, pName, 2.2f, true, C_TEXT, Gravity.RIGHT));
+            tr.addView(tableCell(ctx, fmtQty(qty), 0.9f, false, C_TEXT, Gravity.CENTER));
+            tr.addView(tableCell(ctx, fmtQty(unit), 1.2f, false, C_MUTED, Gravity.CENTER));
+            tr.addView(tableCell(ctx, fmtMoney(inv.total), 1.4f, true, C_PRIMARY, Gravity.LEFT));
+            printArea.addView(tr);
+            printArea.addView(divider(ctx));
+        }
+
+        // Totals footer
+        if (inv.discount > 0) {
+            LinearLayout dr = row(ctx);
+            dr.addView(tableCell(ctx, "الخصم:", 1f, false, C_MUTED, Gravity.RIGHT));
+            dr.addView(tableCell(ctx, "-" + fmtMoney(inv.discount), 1f, true, C_ROSE, Gravity.LEFT));
+            printArea.addView(dr);
+        }
+        LinearLayout totRow = new LinearLayout(ctx);
+        totRow.setOrientation(LinearLayout.HORIZONTAL);
+        totRow.setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 10));
+        GradientDrawable tBg = new GradientDrawable();
+        tBg.setColor(Color.parseColor("#EEF2FF"));
+        tBg.setCornerRadius(dp(ctx, 10));
+        totRow.setBackground(tBg);
+        totRow.addView(tableCell(ctx, "الإجمالي النهائي:", 1f, true, C_TEXT, Gravity.RIGHT));
+        totRow.addView(tableCell(ctx, fmtMoney(inv.total), 1f, true, C_PRIMARY, Gravity.LEFT));
+        printArea.addView(totRow);
+
+        TextView tvFoot = new TextView(ctx);
+        tvFoot.setText("تم الإصدار عبر منظومة EIDCO Business OS • شكراً لتعاملكم معنا");
+        tvFoot.setTextColor(C_MUTED);
+        tvFoot.setTextSize(10f);
+        tvFoot.setGravity(Gravity.CENTER);
+        tvFoot.setPadding(0, dp(ctx, 10), 0, 0);
+        printArea.addView(tvFoot);
+
+        outer.addView(printArea);
+
+        // Action Buttons Row
+        LinearLayout btns = new LinearLayout(ctx);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(ctx, 12);
+        btns.setLayoutParams(blp);
+
+        Button bPdf = smallButton(ctx, "📄 PDF", C_PRIMARY, Color.WHITE);
+        bPdf.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bPdf.setOnClickListener(v -> exportViewAsPdf(ctx, printArea, "EIDCO-" + inv.id + ".pdf"));
+
+        Button bPng = smallButton(ctx, "🖼️ صورة", C_EMERALD, Color.WHITE);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mlp.setMarginStart(dp(ctx, 6));
+        mlp.setMarginEnd(dp(ctx, 6));
+        bPng.setLayoutParams(mlp);
+        bPng.setOnClickListener(v -> exportViewAsPng(ctx, printArea, "EIDCO-" + inv.id + ".png"));
+
+        Button bWa = smallButton(ctx, "💬 واتساب", Color.parseColor("#059669"), Color.WHITE);
+        bWa.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bWa.setOnClickListener(v -> {
+            StringBuilder sb = new StringBuilder();
+            sb.append("📄 *EIDCO // فاتورة مبيعات*\n");
+            sb.append("🆔 رقم: ").append(inv.id).append("\n");
+            sb.append("👤 العميل: ").append(inv.client).append("\n");
+            sb.append("📅 التاريخ: ").append(inv.date).append("\n");
+            if (inv.items != null && !inv.items.isEmpty()) {
+                for (Models.InvoiceItem it : inv.items) {
+                    sb.append("• ").append(it.prodName).append(" × ").append(fmtQty(it.qty)).append(" = ").append(fmtMoney(it.subtotal)).append("\n");
+                }
+            } else {
+                sb.append("📦 الصنف: ").append(inv.productName).append(" (الكمية: ").append(fmtQty(inv.qty)).append(")\n");
+            }
+            sb.append("💰 *الإجمالي النهائي: ").append(fmtMoney(inv.total)).append("*");
+            shareText(ctx, "فاتورة " + inv.id, sb.toString());
+        });
+
+        btns.addView(bPdf);
+        btns.addView(bPng);
+        btns.addView(bWa);
+        outer.addView(btns);
+
+        ScrollView sv = new ScrollView(ctx);
+        sv.addView(outer);
+
+        AlertDialog dlg = new AlertDialog.Builder(ctx)
+                .setView(sv)
+                .setNegativeButton("إغلاق", null)
+                .create();
+        dlg.show();
+    }
+
+    public static TextView tableCell(Context ctx, String text, float weight, boolean bold, int color, int gravity) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text == null ? "" : text);
+        tv.setTextColor(color);
+        tv.setTextSize(11f);
+        tv.setGravity(gravity);
+        if (bold) tv.setTypeface(null, Typeface.BOLD);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
+        return tv;
     }
 
     public static ScrollView pageScroll(Context ctx, LinearLayout rootOut) {
@@ -228,13 +482,13 @@ public class UiKit {
 
     public static MaterialCardView card(Context ctx, int bgColor, int strokeColor) {
         MaterialCardView card = new MaterialCardView(ctx);
-        card.setRadius(dp(ctx, 18));
+        card.setRadius(dp(ctx, 16));
         card.setCardElevation(dp(ctx, 2));
         card.setCardBackgroundColor(bgColor);
         card.setStrokeColor(strokeColor);
         card.setStrokeWidth(dp(ctx, 1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(ctx, 12);
+        lp.bottomMargin = dp(ctx, 10);
         card.setLayoutParams(lp);
         return card;
     }
@@ -242,7 +496,7 @@ public class UiKit {
     public static LinearLayout cardBody(Context ctx, MaterialCardView card) {
         LinearLayout ll = new LinearLayout(ctx);
         ll.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(ctx, 14);
+        int p = dp(ctx, 13);
         ll.setPadding(p, p, p, p);
         card.addView(ll);
         return ll;
@@ -256,27 +510,27 @@ public class UiKit {
 
         View bar = new View(ctx);
         bar.setBackgroundColor(accentColor);
-        bar.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 5), ViewGroup.LayoutParams.MATCH_PARENT));
+        bar.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 4), ViewGroup.LayoutParams.MATCH_PARENT));
         row.addView(bar);
 
         LinearLayout inner = new LinearLayout(ctx);
         inner.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(ctx, 12);
+        int p = dp(ctx, 10);
         inner.setPadding(p, p, p, p);
         inner.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvL = new TextView(ctx);
         tvL.setText(label);
         tvL.setTextColor(C_MUTED);
-        tvL.setTextSize(11f);
+        tvL.setTextSize(10.5f);
         tvL.setTypeface(null, Typeface.BOLD);
         inner.addView(tvL);
 
         valueOut.setTextColor(accentColor);
-        valueOut.setTextSize(17f);
+        valueOut.setTextSize(15f);
         valueOut.setTypeface(null, Typeface.BOLD);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        vlp.topMargin = dp(ctx, 4);
+        vlp.topMargin = dp(ctx, 3);
         valueOut.setLayoutParams(vlp);
         inner.addView(valueOut);
 
@@ -287,6 +541,27 @@ public class UiKit {
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.addView(c);
         return wrap;
+    }
+
+    public static LinearLayout kpiGrid(Context ctx, String[] labels, TextView[] values, int[] colors) {
+        LinearLayout grid = new LinearLayout(ctx);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < labels.length; i += 2) {
+            LinearLayout r = new LinearLayout(ctx);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout left = kpiCard(ctx, labels[i], values[i], colors[i]);
+            LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp1.setMarginEnd(dp(ctx, 6));
+            left.setLayoutParams(lp1);
+            r.addView(left);
+            if (i + 1 < labels.length) {
+                LinearLayout right = kpiCard(ctx, labels[i + 1], values[i + 1], colors[i + 1]);
+                right.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                r.addView(right);
+            }
+            grid.addView(r);
+        }
+        return grid;
     }
 
     public static TextView sectionTitle(Context ctx, String text) {
@@ -445,13 +720,12 @@ public class UiKit {
         View v = new View(ctx);
         v.setBackgroundColor(C_BORDER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1));
-        lp.topMargin = dp(ctx, 6);
-        lp.bottomMargin = dp(ctx, 6);
+        lp.topMargin = dp(ctx, 5);
+        lp.bottomMargin = dp(ctx, 5);
         v.setLayoutParams(lp);
         return v;
     }
 
-    /** رسم بياني نيتف خفيف للمبيعات والأرباح بدون مكتبات خارجية */
     public static class SimpleChartView extends View {
         private final List<Double> values = new ArrayList<>();
         private final List<String> labels = new ArrayList<>();

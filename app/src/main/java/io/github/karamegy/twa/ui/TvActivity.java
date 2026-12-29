@@ -3,6 +3,8 @@ package io.github.karamegy.twa.ui;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,6 +20,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.google.android.material.card.MaterialCardView;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -45,10 +52,15 @@ public class TvActivity extends AppCompatActivity {
     private boolean isPoweredOn = true;
     private boolean isSpeechOn = true;
     private boolean isAutoSlide = false;
+    private boolean firstRemoteSnap = true;
+    private long lastRemoteUpdatedAt = 0L;
 
+    private ScrollView tvScroll;
     private LinearLayout tvContent;
+    private Button btnAuto;
     private TextView tvClock, tvTicker, tvStandby;
     private TextToSpeech tts;
+    private boolean ttsReady = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<ListenerRegistration> regs = new ArrayList<>();
 
@@ -61,6 +73,7 @@ public class TvActivity extends AppCompatActivity {
     private final Runnable clockTask = new Runnable() {
         @Override
         public void run() {
+            if (isFinishing() || isDestroyed()) return;
             if (tvClock != null) {
                 tvClock.setText(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
             }
@@ -71,6 +84,7 @@ public class TvActivity extends AppCompatActivity {
     private final Runnable autoSlideTask = new Runnable() {
         @Override
         public void run() {
+            if (isFinishing() || isDestroyed()) return;
             if (isAutoSlide && isPoweredOn) {
                 int idx = indexOfChannel(currentChannel);
                 switchChannel(CHANNELS[(idx + 1) % CHANNELS.length]);
@@ -83,11 +97,34 @@ public class TvActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowInsetsControllerCompat ctl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (ctl != null) {
+            ctl.setAppearanceLightStatusBars(false);
+            ctl.setAppearanceLightNavigationBars(false);
+        }
+
         session = new SessionManager(this);
+        if (!session.isLoggedIn()) {
+            finish();
+            return;
+        }
 
         tts = new TextToSpeech(this, status -> {
+            if (isFinishing() || isDestroyed() || tts == null) return;
             if (status == TextToSpeech.SUCCESS) {
-                tts.setLanguage(new Locale("ar"));
+                try {
+                    tts.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build());
+                } catch (Throwable ignored) {}
+                int r = tts.setLanguage(new Locale("ar", "EG"));
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(new Locale("ar"));
+                }
+                ttsReady = true;
             }
         });
 
@@ -96,6 +133,7 @@ public class TvActivity extends AppCompatActivity {
 
         String cid = session.getCompanyId();
         FirestoreRepo.ensureSignedIn(() -> {
+            if (isFinishing() || isDestroyed()) return;
             regs.add(FirestoreRepo.listenInvoices(cid, list -> { invoices = list; renderChannel(); }));
             regs.add(FirestoreRepo.listenTransactions(cid, list -> { transactions = list; renderChannel(); }));
             regs.add(FirestoreRepo.listenProducts(cid, list -> { products = list; renderChannel(); }));
@@ -103,9 +141,20 @@ public class TvActivity extends AppCompatActivity {
             regs.add(FirestoreRepo.listenFleet(cid, list -> { fleet = list; renderChannel(); }));
             regs.add(FirebaseFirestore.getInstance().collection("tv_remote").document(cid)
                     .addSnapshotListener((snap, err) -> {
-                        if (snap != null && snap.exists() && snap.getData() != null) {
-                            handleRemoteCommand(snap.getData());
+                        if (isFinishing() || isDestroyed()) return;
+                        if (snap == null || !snap.exists() || snap.getData() == null) {
+                            firstRemoteSnap = false;
+                            return;
                         }
+                        long ts = Models.lng(snap.getData(), "updatedAt");
+                        if (firstRemoteSnap) {
+                            firstRemoteSnap = false;
+                            lastRemoteUpdatedAt = ts;
+                            return;
+                        }
+                        if (ts > 0 && ts == lastRemoteUpdatedAt) return;
+                        lastRemoteUpdatedAt = ts;
+                        handleRemoteCommand(snap.getData());
                     }));
         });
     }
@@ -114,7 +163,15 @@ public class TvActivity extends AppCompatActivity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(UiKit.C_DARK_BG);
-        root.setPadding(UiKit.dp(this, 10), UiKit.dp(this, 10), UiKit.dp(this, 10), UiKit.dp(this, 10));
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        final int pad = UiKit.dp(this, 10);
+        root.setPadding(pad, pad, pad, pad);
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(pad + sys.left, pad + sys.top, pad + sys.right, pad + sys.bottom);
+            return insets;
+        });
 
         // Top Bar
         LinearLayout top = UiKit.row(this);
@@ -128,8 +185,8 @@ public class TvActivity extends AppCompatActivity {
 
         Button btnSpeak = UiKit.smallButton(this, "🎙️ نطق", UiKit.C_PRIMARY, Color.WHITE);
         btnSpeak.setOnClickListener(v -> speakCurrentChannel());
-        Button btnAuto = UiKit.smallButton(this, "🔁 5s", UiKit.C_AMBER, Color.WHITE);
-        btnAuto.setOnClickListener(v -> toggleAutoSlide(btnAuto));
+        btnAuto = UiKit.smallButton(this, "🔁 5s", UiKit.C_AMBER, Color.WHITE);
+        btnAuto.setOnClickListener(v -> toggleAutoSlide());
         Button btnRemote = UiKit.smallButton(this, "🎮", Color.parseColor("#1E293B"), Color.WHITE);
         btnRemote.setOnClickListener(v -> startActivity(new Intent(this, RemoteActivity.class)));
         Button btnPower = UiKit.smallButton(this, "⏻", UiKit.C_ROSE, Color.WHITE);
@@ -157,13 +214,13 @@ public class TvActivity extends AppCompatActivity {
         root.addView(tvStandby);
 
         // Main broadcast area
-        ScrollView sv = new ScrollView(this);
-        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        tvScroll = new ScrollView(this);
+        tvScroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         tvContent = new LinearLayout(this);
         tvContent.setOrientation(LinearLayout.VERTICAL);
         tvContent.setPadding(UiKit.dp(this, 4), UiKit.dp(this, 8), UiKit.dp(this, 4), UiKit.dp(this, 8));
-        sv.addView(tvContent);
-        root.addView(sv);
+        tvScroll.addView(tvContent);
+        root.addView(tvScroll);
 
         // Ticker
         LinearLayout tickRow = UiKit.row(this);
@@ -201,6 +258,7 @@ public class TvActivity extends AppCompatActivity {
         root.addView(hsv);
 
         setContentView(root);
+        ViewCompat.requestApplyInsets(root);
         renderChannel();
     }
 
@@ -211,15 +269,16 @@ public class TvActivity extends AppCompatActivity {
     }
 
     private void renderChannel() {
-        if (!isPoweredOn || tvContent == null) return;
+        if (isFinishing() || isDestroyed() || !isPoweredOn || tvContent == null) return;
         tvContent.removeAllViews();
 
         double inc = 0, exp = 0, sales = 0, profit = 0;
         for (Models.TransactionItem t : transactions) {
-            if ("إيراد".equals(t.type)) inc += t.amount;
-            else if ("مصروف".equals(t.type)) exp += t.amount;
+            if (Models.isIncomeType(t.type)) inc += t.amount;
+            else if (Models.isExpenseType(t.type)) exp += t.amount;
         }
         for (Models.Invoice i : invoices) {
+            if (Models.isCancelledInvoice(i)) continue;
             sales += i.total;
             profit += i.profit;
         }
@@ -242,7 +301,7 @@ public class TvActivity extends AppCompatActivity {
             addDarkTitle("📦 القناة 03 — المخزن والأصناف (" + products.size() + ")");
             for (int i = 0; i < Math.min(8, products.size()); i++) {
                 Models.Product p = products.get(i);
-                addDarkCard(p.name + " [" + p.code + "]", "السعر: " + UiKit.fmtMoney(p.sellPrice) + " • الكمية: " + p.qty, UiKit.C_CYAN);
+                addDarkCard(p.name + " [" + p.code + "]", "السعر: " + UiKit.fmtMoney(p.sellPrice) + " • الكمية: " + UiKit.fmtQty(p.qty), UiKit.C_CYAN);
             }
         } else if ("fleet".equals(currentChannel)) {
             addDarkTitle("🚛 القناة 04 — أسطول المركبات GPS (" + fleet.size() + ")");
@@ -263,7 +322,8 @@ public class TvActivity extends AppCompatActivity {
             int start = Math.max(0, transactions.size() - 6);
             for (int i = transactions.size() - 1; i >= start; i--) {
                 Models.TransactionItem t = transactions.get(i);
-                addDarkCard(t.type + " • " + t.desc, UiKit.fmtMoney(t.amount) + " (" + t.date + ")", "إيراد".equals(t.type) ? UiKit.C_EMERALD : UiKit.C_ROSE);
+                int accent = Models.isIncomeType(t.type) ? UiKit.C_EMERALD : (Models.isCreditType(t.type) ? UiKit.C_AMBER : UiKit.C_ROSE);
+                addDarkCard(t.type + " • " + t.desc, UiKit.fmtMoney(t.amount) + " (" + t.date + ")", accent);
             }
         } else {
             double margin = sales > 0 ? (profit / sales) * 100.0 : 0;
@@ -303,24 +363,26 @@ public class TvActivity extends AppCompatActivity {
     }
 
     private void speakCurrentChannel() {
-        if (!isSpeechOn || tts == null || !isPoweredOn) return;
+        if (!isSpeechOn || tts == null || !ttsReady || !isPoweredOn) return;
         int idx = indexOfChannel(currentChannel);
         String msg = "تعرض الآن شاشة عيدكو " + CH_LABELS[idx] + ". إجمالي الفواتير " + invoices.size() + " وإجمالي الأصناف " + products.size();
-        tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "eidco_tv");
+        Bundle params = new Bundle();
+        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+        tts.speak(msg, TextToSpeech.QUEUE_FLUSH, params, "eidco_tv");
     }
 
     private void togglePower() {
         UiKit.haptic(this);
         isPoweredOn = !isPoweredOn;
         tvStandby.setVisibility(isPoweredOn ? View.GONE : View.VISIBLE);
-        tvContent.setVisibility(isPoweredOn ? View.VISIBLE : View.GONE);
+        tvScroll.setVisibility(isPoweredOn ? View.VISIBLE : View.GONE);
         if (isPoweredOn) renderChannel();
     }
 
-    private void toggleAutoSlide(Button btn) {
+    private void toggleAutoSlide() {
         UiKit.haptic(this);
         isAutoSlide = !isAutoSlide;
-        btn.setText(isAutoSlide ? "⏸ إيقاف" : "🔁 5s");
+        if (btnAuto != null) btnAuto.setText(isAutoSlide ? "⏸ إيقاف" : "🔁 5s");
         handler.removeCallbacks(autoSlideTask);
         if (isAutoSlide) handler.postDelayed(autoSlideTask, 5000);
     }
@@ -336,6 +398,8 @@ public class TvActivity extends AppCompatActivity {
         } else if ("mute".equals(action)) {
             isSpeechOn = !isSpeechOn;
             UiKit.toast(this, isSpeechOn ? "🔊 الصوت مفعل" : "🔇 تم كتم الصوت");
+        } else if ("nav_ok".equals(action)) {
+            toggleAutoSlide();
         } else if ("nav_right".equals(action) || "nav_down".equals(action)) {
             int idx = indexOfChannel(currentChannel);
             switchChannel(CHANNELS[(idx + 1) % CHANNELS.length]);
@@ -357,12 +421,16 @@ public class TvActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         for (ListenerRegistration r : regs) r.remove();
+        regs.clear();
         if (tts != null) {
-            tts.stop();
-            tts.shutdown();
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {}
+            tts = null;
         }
+        super.onDestroy();
     }
 }

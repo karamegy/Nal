@@ -1,10 +1,10 @@
 # EIDCO Business OS & Logistics — Pure Native Android (Java + Material 3)
 
-تم تحويل المشروع بالكامل من Capacitor/WebView إلى تطبيق أندرويد نيتف خام (Pure Native Android) بحزمة المتجر الرسمية `io.github.karamegy.twa` وإصدار `9.0.0` (كود `25`).
+تم تحويل المشروع بالكامل من Capacitor/WebView إلى تطبيق أندرويد نيتف خام (Pure Native Android) بحزمة المتجر الرسمية `io.github.karamegy.twa` وإصدار `8.0.0.5` (كود `41`).
 
 ## المكونات المحوّلة بالكامل
 - **المصادقة (`AuthActivity`)**: Google Sign-In النيتف، الهاتف (OTP)، الاسم + PIN + البصمة الحيوية (`BiometricPrompt`)، إنشاء حساب شركة جديد، الشكاوى، وسياسة الخصوصية.
-- **لوحة المؤشرات والتحكم (`DashboardFragment`)**: بطاقات KPI الأربعة ونوافذها، رسم بياني نيتف، شريط أخبار RSS، جدول الفواتير المجمعة، أحدث الحركات، تطهير الخزنة وإصلاح الأرقام.
+- **لوحة المؤشرات والتحكم (`DashboardFragment`)**: بطاقات KPI الأربعة ونوافذها، رسم بياني نيتف، شريط أخبار RSS، جدول الفواتير المجمعة، أحدث الحركات، ومراجعة الأرقام.
 - **الفواتير الفردية (`InvoicesFragment`)**: إصدار/حذف مع خصم واسترجاع المخزون والخزنة، تصدير PDF نيتف، مشاركة واتساب، وربط الضرائب المصرية ETA.
 - **طلبات كابيتر والجملة (`BatchInvoicesFragment`)**: فواتير مجمعة متعددة الأصناف، حالات الشحن، تسهيلات الدفع، بيان خط سير السائق PDF، وربط ETA.
 - **المخزن والأصناف (`InventoryFragment`)**: إدارة الأصناف والباركود، تنبيه الحد الأدنى، جرد PDF ومشاركة.
@@ -21,7 +21,7 @@
 
 ## طريقة البناء السريعة على GitHub Actions / Codespaces
 1. فك ضغط الملف وارفع محتوياته إلى مستودع GitHub.
-2. ملف `.github/workflows/build-native-android.yml` مهيأ تلقائياً مع **JDK 17** و **Gradle 8.9** لبناء `Debug APK` مباشرة عند كل Push، ويبني `Release APK + AAB` موقّع تلقائياً عند وجود أسرار التوقيع (`SIGNING_KEY_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
+2. ملف `.github/workflows/build-native-android.yml` مهيأ تلقائياً مع **JDK 17** و **Gradle 8.9** لبناء `Debug APK` مباشرة عند كل Push، ويبني `Release APK + AAB` موقّع تلقائياً عند وجود أسرار التوقيع (`KEYSTORE_BASE64` أو `SIGNING_KEY_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
 3. للبناء محلياً في طرفية Codespaces:
    ```bash
    gradle assembleDebug

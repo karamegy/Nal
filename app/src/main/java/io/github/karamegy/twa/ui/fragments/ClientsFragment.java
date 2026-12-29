@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
@@ -81,10 +82,16 @@ public class ClientsFragment extends Fragment {
         return page;
     }
 
+    private boolean invoiceBelongsToClient(Models.Invoice inv, Models.Client c) {
+        if (Models.isCancelledInvoice(inv)) return false;
+        if (inv.clientId != null && !inv.clientId.isEmpty() && inv.clientId.equals(c.docId)) return true;
+        return inv.client != null && inv.client.trim().equalsIgnoreCase(c.name.trim());
+    }
+
     private double calcPurchases(Models.Client c) {
         double sum = 0;
         for (Models.Invoice inv : invoices) {
-            if (inv.client != null && inv.client.trim().equalsIgnoreCase(c.name.trim())) sum += inv.total;
+            if (invoiceBelongsToClient(inv, c)) sum += inv.total;
         }
         return sum;
     }
@@ -93,7 +100,7 @@ public class ClientsFragment extends Fragment {
         double sum = 0;
         for (Models.ClientPayment p : payments) {
             if ((p.clientName != null && p.clientName.trim().equalsIgnoreCase(c.name.trim()))
-                    || (p.clientId != null && p.clientId.equals(c.docId))) {
+                    || (p.clientId != null && !p.clientId.isEmpty() && p.clientId.equals(c.docId))) {
                 sum += p.amount;
             }
         }
@@ -101,13 +108,18 @@ public class ClientsFragment extends Fragment {
     }
 
     private void renderList() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         listBox.removeAllViews();
-        String q = etSearch.getText().toString().trim().toLowerCase();
+        String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
 
+        int shown = 0;
         for (Models.Client c : clients) {
-            if (!q.isEmpty() && !c.name.toLowerCase().contains(q) && !c.phone.toLowerCase().contains(q) && !c.address.toLowerCase().contains(q))
+            if (!q.isEmpty() && !c.name.toLowerCase(Locale.ROOT).contains(q)
+                    && !c.phone.toLowerCase(Locale.ROOT).contains(q)
+                    && !c.address.toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
+            }
+            shown++;
             double purch = calcPurchases(c);
             double paid = calcPaid(c);
             double due = purch - paid;
@@ -151,6 +163,9 @@ public class ClientsFragment extends Fragment {
 
             listBox.addView(card);
         }
+        if (shown == 0) {
+            listBox.addView(UiKit.label(requireContext(), "لا يوجد عملاء مطابقون حالياً."));
+        }
     }
 
     private void openAddClientDialog() {
@@ -166,12 +181,18 @@ public class ClientsFragment extends Fragment {
         box.addView(etPhone);
         box.addView(etAddr);
 
+        ScrollView sv = new ScrollView(requireContext());
+        sv.addView(box);
+
         new AlertDialog.Builder(requireContext())
                 .setTitle("إضافة عميل جديد")
-                .setView(box)
+                .setView(sv)
                 .setPositiveButton("حفظ بالسحابة", (d, w) -> {
                     String n = etName.getText().toString().trim();
-                    if (n.isEmpty()) return;
+                    if (n.isEmpty()) {
+                        UiKit.toast(getContext(), "⚠️ أدخل اسم العميل أو الشركة");
+                        return;
+                    }
                     Map<String, Object> m = new HashMap<>();
                     m.put("companyId", session.getCompanyId());
                     m.put("name", n);
@@ -179,7 +200,7 @@ public class ClientsFragment extends Fragment {
                     m.put("address", etAddr.getText().toString().trim());
                     m.put("date", UiKit.today());
                     FirebaseFirestore.getInstance().collection("clients").add(m);
-                    UiKit.toast(requireContext(), "✓ تم إضافة العميل بنجاح");
+                    UiKit.toast(getContext(), "✓ تم إضافة العميل بنجاح");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -240,7 +261,6 @@ public class ClientsFragment extends Fragment {
         int pp = UiKit.dp(requireContext(), 14);
         printArea.setPadding(pp, pp, pp, pp);
 
-        // Header
         TextView tvTitle = new TextView(requireContext());
         tvTitle.setText("📑 كشف حساب العميل: " + c.name);
         tvTitle.setTextColor(UiKit.C_TEXT);
@@ -257,7 +277,7 @@ public class ClientsFragment extends Fragment {
         tvSub.setPadding(0, UiKit.dp(requireContext(), 3), 0, UiKit.dp(requireContext(), 10));
         printArea.addView(tvSub);
 
-        // 3 Colored Summary Boxes Row
+        // 3 Colored Summary Boxes Row (separate LayoutParams per child)
         LinearLayout sumRow = new LinearLayout(requireContext());
         sumRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout b1 = statMiniBox("المشتريات", UiKit.fmtMoney(purch), Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
@@ -266,7 +286,9 @@ public class ClientsFragment extends Fragment {
         LinearLayout.LayoutParams slp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         slp1.setMarginEnd(UiKit.dp(requireContext(), 6));
         b1.setLayoutParams(slp1);
-        b2.setLayoutParams(slp1);
+        LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        slp2.setMarginEnd(UiKit.dp(requireContext(), 6));
+        b2.setLayoutParams(slp2);
         b3.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         sumRow.addView(b1);
         sumRow.addView(b2);
@@ -290,7 +312,7 @@ public class ClientsFragment extends Fragment {
         int invCount = 0;
         for (int i = invoices.size() - 1; i >= 0; i--) {
             Models.Invoice inv = invoices.get(i);
-            if (inv.client == null || !inv.client.trim().equalsIgnoreCase(c.name.trim())) continue;
+            if (!invoiceBelongsToClient(inv, c)) continue;
             invCount++;
             shareSb.append("• ").append(inv.id).append(" | +").append(UiKit.fmtMoney(inv.total)).append(" (").append(inv.date).append(")\n");
 
@@ -350,11 +372,12 @@ public class ClientsFragment extends Fragment {
 
         shareSb.append("\n--- الدفعات المسددة ---\n");
         final AlertDialog[] dlgRef = new AlertDialog[1];
+        final List<View> nonPrintControls = new ArrayList<>();
         int payCount = 0;
         for (int i = payments.size() - 1; i >= 0; i--) {
             Models.ClientPayment pay = payments.get(i);
             boolean match = (pay.clientName != null && pay.clientName.trim().equalsIgnoreCase(c.name.trim()))
-                    || (pay.clientId != null && pay.clientId.equals(c.docId));
+                    || (pay.clientId != null && !pay.clientId.isEmpty() && pay.clientId.equals(c.docId));
             if (!match) continue;
             payCount++;
             shareSb.append("• ").append(pay.id).append(" (").append(pay.method).append(") | -").append(UiKit.fmtMoney(pay.amount)).append(" (").append(pay.date).append(")\n");
@@ -400,12 +423,20 @@ public class ClientsFragment extends Fragment {
 
             Button bDel = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
             bDel.setOnClickListener(v -> {
-                if (pay.docId != null) {
-                    FirebaseFirestore.getInstance().collection("client_payments").document(pay.docId).delete();
-                    UiKit.toast(requireContext(), "✓ تم حذف الدفعة");
-                    if (dlgRef[0] != null) dlgRef[0].dismiss();
-                }
+                if (pay.docId == null) return;
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("حذف الدفعة " + pay.id)
+                        .setMessage("سيتم حذف الدفعة وإزالة حركتها المرتبطة من الخزنة.")
+                        .setPositiveButton("حذف", (dd, ww) -> {
+                            FirebaseFirestore.getInstance().collection("client_payments").document(pay.docId).delete();
+                            FirestoreRepo.deleteLinkedTransactions(session.getCompanyId(), pay.id, null);
+                            UiKit.toast(getContext(), "✓ تم حذف الدفعة وتحديث الخزنة");
+                            if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        })
+                        .setNegativeButton("إلغاء", null)
+                        .show();
             });
+            nonPrintControls.add(bDel);
 
             row.addView(rightCol);
             row.addView(tvAmt);
@@ -427,14 +458,16 @@ public class ClientsFragment extends Fragment {
 
         Button btnPdf = UiKit.smallButton(requireContext(), "📄 PDF", UiKit.C_PRIMARY, Color.WHITE);
         btnPdf.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnPdf.setOnClickListener(v -> UiKit.exportViewAsPdf(requireContext(), printArea, "Statement-" + c.name + ".pdf"));
+        btnPdf.setOnClickListener(v -> exportCleanStatement(nonPrintControls,
+                () -> UiKit.exportViewAsPdf(requireContext(), printArea, "Statement-" + c.name + ".pdf")));
 
         Button btnPng = UiKit.smallButton(requireContext(), "🖼️ صورة", UiKit.C_EMERALD, Color.WHITE);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         mlp.setMarginStart(UiKit.dp(requireContext(), 5));
         mlp.setMarginEnd(UiKit.dp(requireContext(), 5));
         btnPng.setLayoutParams(mlp);
-        btnPng.setOnClickListener(v -> UiKit.exportViewAsPng(requireContext(), printArea, "Statement-" + c.name + ".png"));
+        btnPng.setOnClickListener(v -> exportCleanStatement(nonPrintControls,
+                () -> UiKit.exportViewAsPng(requireContext(), printArea, "Statement-" + c.name + ".png")));
 
         Button btnWa = UiKit.smallButton(requireContext(), "💬 واتساب", Color.parseColor("#059669"), Color.WHITE);
         btnWa.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -465,6 +498,15 @@ public class ClientsFragment extends Fragment {
         dlgRef[0].show();
     }
 
+    private void exportCleanStatement(List<View> hideDuringExport, Runnable exportAction) {
+        for (View v : hideDuringExport) v.setVisibility(View.GONE);
+        try {
+            exportAction.run();
+        } finally {
+            for (View v : hideDuringExport) v.setVisibility(View.VISIBLE);
+        }
+    }
+
     private void openPaymentDialog(Models.Client c) {
         LinearLayout box = new LinearLayout(requireContext());
         box.setOrientation(LinearLayout.VERTICAL);
@@ -476,40 +518,52 @@ public class ClientsFragment extends Fragment {
         box.addView(etAmt);
         box.addView(spMethod);
 
+        ScrollView sv = new ScrollView(requireContext());
+        sv.addView(box);
+
         new AlertDialog.Builder(requireContext())
                 .setTitle("تسجيل دفعة من: " + c.name)
-                .setView(box)
+                .setView(sv)
                 .setPositiveButton("تسجيل وإضافة للخزنة", (d, w) -> {
                     double amt;
                     try { amt = Double.parseDouble(etAmt.getText().toString().trim()); } catch (Exception e) { amt = 0; }
-                    if (amt <= 0) return;
+                    if (amt <= 0) {
+                        UiKit.toast(getContext(), "⚠️ أدخل مبلغ سداد صحيحاً أكبر من صفر");
+                        return;
+                    }
                     String method = spMethod.getSelectedItem().toString();
                     String payId = "PAY-" + (1000 + new Random().nextInt(9000));
                     String today = UiKit.today();
+                    long nowTs = System.currentTimeMillis();
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
 
                     Map<String, Object> pm = new HashMap<>();
                     pm.put("companyId", session.getCompanyId());
                     pm.put("id", payId);
-                    pm.put("clientId", c.docId);
+                    pm.put("clientId", c.docId == null ? "" : c.docId);
                     pm.put("clientName", c.name);
                     pm.put("amount", amt);
                     pm.put("method", method);
                     pm.put("date", today);
+                    pm.put("createdAt", nowTs);
                     db.collection("client_payments").add(pm);
 
                     Map<String, Object> tx = new HashMap<>();
                     tx.put("companyId", session.getCompanyId());
+                    tx.put("id", "TX-" + (10000 + new Random().nextInt(90000)));
                     tx.put("paymentId", payId);
                     tx.put("type", "إيراد");
                     tx.put("amount", amt);
                     tx.put("method", method);
+                    tx.put("category", "تحصيل مديونية عميل");
+                    tx.put("clientId", c.docId == null ? "" : c.docId);
                     tx.put("clientName", c.name);
                     tx.put("desc", "تحصيل دفعة (" + method + ") من العميل " + c.name);
                     tx.put("date", today);
+                    tx.put("createdAt", nowTs);
                     db.collection("transactions").add(tx);
 
-                    UiKit.toast(requireContext(), "✓ تم تسجيل الدفعة وتحديث الخزنة");
+                    UiKit.toast(getContext(), "✓ تم تسجيل الدفعة وتحديث الخزنة");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -521,7 +575,7 @@ public class ClientsFragment extends Fragment {
                 .setMessage("هل أنت متأكد من حذف (" + c.name + ")؟")
                 .setPositiveButton("حذف", (d, w) -> {
                     if (c.docId != null) FirebaseFirestore.getInstance().collection("clients").document(c.docId).delete();
-                    UiKit.toast(requireContext(), "✓ تم حذف العميل");
+                    UiKit.toast(getContext(), "✓ تم حذف العميل");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();

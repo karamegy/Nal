@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -26,6 +27,7 @@ import com.google.firebase.firestore.ListenerRegistration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
@@ -52,10 +54,10 @@ public class InventoryFragment extends Fragment {
         View page = UiKit.pageScroll(requireContext(), root);
 
         LinearLayout topRow = UiKit.row(requireContext());
-        Button btnAdd = UiKit.button(requireContext(), "➕ إضافة صنف جديد للمخزن", UiKit.C_PRIMARY);
+        Button btnAdd = UiKit.button(requireContext(), "➕ إضافة صنف جديد", UiKit.C_PRIMARY);
         btnAdd.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         btnAdd.setOnClickListener(v -> openProductDialog(null));
-        Button btnPdf = UiKit.smallButton(requireContext(), "📄 جرد PDF", UiKit.C_EMERALD, Color.WHITE);
+        Button btnPdf = UiKit.smallButton(requireContext(), "📄 PDF", UiKit.C_EMERALD, Color.WHITE);
         btnPdf.setOnClickListener(v -> exportInventoryPdf());
         Button btnShare = UiKit.smallButton(requireContext(), "📤 مشاركة", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
         btnShare.setOnClickListener(v -> shareInventory());
@@ -94,7 +96,7 @@ public class InventoryFragment extends Fragment {
     }
 
     private void renderList() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         int lowCount = 0;
         double totalQty = 0, totalVal = 0;
         for (Models.Product pr : products) {
@@ -108,13 +110,18 @@ public class InventoryFragment extends Fragment {
         } else {
             tvLowAlert.setVisibility(View.GONE);
         }
-        tvSummary.setText(products.size() + " صنف • " + (int) totalQty + " وحدة • " + UiKit.fmtMoney(totalVal));
+        tvSummary.setText(products.size() + " صنف • " + UiKit.fmtQty(totalQty) + " وحدة • " + UiKit.fmtMoney(totalVal));
 
         listBox.removeAllViews();
-        String q = etSearch.getText().toString().trim().toLowerCase();
+        String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
+        int shown = 0;
         for (Models.Product pr : products) {
-            if (!q.isEmpty() && !pr.name.toLowerCase().contains(q) && !pr.code.toLowerCase().contains(q) && !pr.barcode.toLowerCase().contains(q))
+            if (!q.isEmpty() && !pr.name.toLowerCase(Locale.ROOT).contains(q)
+                    && !pr.code.toLowerCase(Locale.ROOT).contains(q)
+                    && !pr.barcode.toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
+            }
+            shown++;
             boolean isLow = pr.qty <= pr.minQty;
             MaterialCardView c = UiKit.card(requireContext(), UiKit.C_WHITE, isLow ? UiKit.C_ROSE : UiKit.C_BORDER);
             LinearLayout b = UiKit.cardBody(requireContext(), c);
@@ -128,7 +135,7 @@ public class InventoryFragment extends Fragment {
             tvN.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             top.addView(tvN);
             top.addView(UiKit.badge(requireContext(),
-                    "المتاح: " + pr.qty + (isLow ? " ⚠️" : ""),
+                    "المتاح: " + UiKit.fmtQty(pr.qty) + (isLow ? " ⚠️" : ""),
                     isLow ? Color.parseColor("#FFE4E6") : Color.parseColor("#D1FAE5"),
                     isLow ? UiKit.C_ROSE : UiKit.C_EMERALD));
             b.addView(top);
@@ -152,6 +159,9 @@ public class InventoryFragment extends Fragment {
             b.addView(acts);
             listBox.addView(c);
         }
+        if (shown == 0) {
+            listBox.addView(UiKit.label(requireContext(), "لا توجد أصناف مطابقة في المخزن."));
+        }
     }
 
     private void openProductDialog(@Nullable Models.Product edit) {
@@ -162,16 +172,18 @@ public class InventoryFragment extends Fragment {
 
         EditText etCode = UiKit.input(requireContext(), "كود الصنف");
         etCode.setText(edit != null ? edit.code : "PRD-" + (1000 + new Random().nextInt(9000)));
+        if (edit != null) etCode.setEnabled(false);
+
         EditText etBar = UiKit.input(requireContext(), "رقم الباركود (اختياري)");
         if (edit != null) etBar.setText(edit.barcode);
         EditText etName = UiKit.input(requireContext(), "اسم الصنف");
         if (edit != null) etName.setText(edit.name);
         EditText etBuy = UiKit.input(requireContext(), "سعر الشراء", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        etBuy.setText(edit != null ? String.valueOf(edit.buyPrice) : "0");
+        etBuy.setText(edit != null ? UiKit.fmtQty(edit.buyPrice) : "0");
         EditText etSell = UiKit.input(requireContext(), "سعر البيع", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        etSell.setText(edit != null ? String.valueOf(edit.sellPrice) : "0");
+        etSell.setText(edit != null ? UiKit.fmtQty(edit.sellPrice) : "0");
         EditText etQty = UiKit.input(requireContext(), "الكمية الحالية", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        etQty.setText(edit != null ? String.valueOf(edit.qty) : "10");
+        etQty.setText(edit != null ? UiKit.fmtQty(edit.qty) : "10");
         EditText etMin = UiKit.input(requireContext(), "الحد الأدنى للتنبيه", InputType.TYPE_CLASS_NUMBER);
         etMin.setText(edit != null ? String.valueOf((int) edit.minQty) : "3");
 
@@ -183,7 +195,7 @@ public class InventoryFragment extends Fragment {
         box.addView(etQty);
         box.addView(etMin);
 
-        android.widget.ScrollView sv = new android.widget.ScrollView(requireContext());
+        ScrollView sv = new ScrollView(requireContext());
         sv.addView(box);
 
         new AlertDialog.Builder(requireContext())
@@ -192,18 +204,29 @@ public class InventoryFragment extends Fragment {
                 .setPositiveButton("حفظ سحابياً", (d, w) -> {
                     String name = etName.getText().toString().trim();
                     if (name.isEmpty()) {
-                        UiKit.toast(requireContext(), "⚠️ أدخل اسم الصنف");
+                        UiKit.toast(getContext(), "⚠️ أدخل اسم الصنف");
                         return;
                     }
+                    String code = etCode.getText().toString().trim();
+                    if (code.isEmpty()) code = "PRD-" + (1000 + new Random().nextInt(9000));
+                    if (edit == null) {
+                        for (Models.Product existing : products) {
+                            if (code.equalsIgnoreCase(existing.code)) {
+                                UiKit.toast(getContext(), "⚠️ كود الصنف (" + code + ") مستخدم مسبقاً");
+                                return;
+                            }
+                        }
+                    }
+
                     Map<String, Object> m = new HashMap<>();
                     m.put("companyId", session.getCompanyId());
-                    m.put("code", etCode.getText().toString().trim());
+                    m.put("code", code);
                     m.put("barcode", etBar.getText().toString().trim());
                     m.put("name", name);
-                    m.put("buyPrice", parseD(etBuy.getText().toString()));
-                    m.put("sellPrice", parseD(etSell.getText().toString()));
-                    m.put("qty", parseD(etQty.getText().toString()));
-                    m.put("minQty", parseD(etMin.getText().toString()));
+                    m.put("buyPrice", Math.max(0, parseD(etBuy.getText().toString())));
+                    m.put("sellPrice", Math.max(0, parseD(etSell.getText().toString())));
+                    m.put("qty", Math.max(0, parseD(etQty.getText().toString())));
+                    m.put("minQty", Math.max(0, parseD(etMin.getText().toString())));
 
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
                     if (edit != null && edit.docId != null) {
@@ -211,7 +234,7 @@ public class InventoryFragment extends Fragment {
                     } else {
                         db.collection("products").add(m);
                     }
-                    UiKit.toast(requireContext(), "✓ تم حفظ الصنف وتحديث المخزن");
+                    UiKit.toast(getContext(), "✓ تم حفظ الصنف وتحديث المخزن");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -223,7 +246,7 @@ public class InventoryFragment extends Fragment {
                 .setMessage("هل أنت متأكد من حذف (" + pr.name + ") من المخزن؟")
                 .setPositiveButton("حذف", (d, w) -> {
                     if (pr.docId != null) FirebaseFirestore.getInstance().collection("products").document(pr.docId).delete();
-                    UiKit.toast(requireContext(), "✓ تم حذف الصنف");
+                    UiKit.toast(getContext(), "✓ تم حذف الصنف");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -234,7 +257,7 @@ public class InventoryFragment extends Fragment {
         lines.add("تقرير جرد المخزون • الشركة: " + session.getCompanyId() + " • " + UiKit.today());
         lines.add("-----------------------------------------");
         for (Models.Product pr : products) {
-            lines.add("[" + pr.code + "] " + pr.name + " | كمية: " + pr.qty + " | بيع: " + UiKit.fmtMoney(pr.sellPrice));
+            lines.add("[" + pr.code + "] " + pr.name + " | كمية: " + UiKit.fmtQty(pr.qty) + " | بيع: " + UiKit.fmtMoney(pr.sellPrice));
         }
         UiKit.exportLinesAsPdf(requireContext(), "EIDCO-Inventory-" + UiKit.today() + ".pdf", "تقرير جرد وقيمة المخزون - EIDCO", lines);
     }

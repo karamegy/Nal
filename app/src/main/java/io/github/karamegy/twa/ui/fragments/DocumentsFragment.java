@@ -2,7 +2,6 @@ package io.github.karamegy.twa.ui.fragments;
 
 import android.app.AlertDialog;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
@@ -14,6 +13,7 @@ import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
@@ -84,9 +85,9 @@ public class DocumentsFragment extends Fragment {
     }
 
     private void renderTree() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         treeBox.removeAllViews();
-        String q = etSearch.getText().toString().trim().toLowerCase();
+        String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
         String today = UiKit.today();
 
         for (String cat : CATS) {
@@ -97,9 +98,13 @@ public class DocumentsFragment extends Fragment {
 
             int count = 0;
             if (isPay) {
-                for (Models.ClientPayment p : payments) {
-                    if (!q.isEmpty() && !p.clientName.toLowerCase().contains(q) && !p.method.toLowerCase().contains(q) && !p.ref.toLowerCase().contains(q))
+                for (int i = payments.size() - 1; i >= 0; i--) {
+                    Models.ClientPayment p = payments.get(i);
+                    if (!q.isEmpty() && !p.clientName.toLowerCase(Locale.ROOT).contains(q)
+                            && !p.method.toLowerCase(Locale.ROOT).contains(q)
+                            && !p.ref.toLowerCase(Locale.ROOT).contains(q)) {
                         continue;
+                    }
                     count++;
                     LinearLayout row = UiKit.row(requireContext());
                     TextView tv = new TextView(requireContext());
@@ -113,7 +118,7 @@ public class DocumentsFragment extends Fragment {
                     sh.setOnClickListener(v -> UiKit.shareText(requireContext(), "إيصال سداد EIDCO",
                             "💰 دفعة سداد: " + p.clientName + "\nالمبلغ: " + UiKit.fmtMoney(p.amount) + "\nالطريقة: " + p.method + "\nالمرجع: " + p.ref));
                     Button del = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
-                    del.setOnClickListener(v -> FirebaseFirestore.getInstance().collection("client_payments").document(p.docId).delete());
+                    del.setOnClickListener(v -> confirmDeletePayment(p));
 
                     row.addView(tv);
                     row.addView(sh);
@@ -124,10 +129,13 @@ public class DocumentsFragment extends Fragment {
             } else {
                 for (Models.DocumentNode d : docs) {
                     if (!cat.equals(d.category)) continue;
-                    if (!q.isEmpty() && !d.title.toLowerCase().contains(q) && !d.clientName.toLowerCase().contains(q) && !d.tag.toLowerCase().contains(q))
+                    if (!q.isEmpty() && !d.title.toLowerCase(Locale.ROOT).contains(q)
+                            && !d.clientName.toLowerCase(Locale.ROOT).contains(q)
+                            && !d.tag.toLowerCase(Locale.ROOT).contains(q)) {
                         continue;
+                    }
                     count++;
-                    boolean expired = !d.expiryDate.isEmpty() && !"غير محدد".equals(d.expiryDate) && d.expiryDate.compareTo(today) < 0;
+                    boolean expired = d.expiryDate.matches("\\d{4}-\\d{2}-\\d{2}") && d.expiryDate.compareTo(today) < 0;
                     LinearLayout row = UiKit.row(requireContext());
                     TextView tv = new TextView(requireContext());
                     tv.setText("📄 " + d.title + (d.clientName.isEmpty() ? "" : " (" + d.clientName + ")")
@@ -137,7 +145,7 @@ public class DocumentsFragment extends Fragment {
                     tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                     Button del = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
-                    del.setOnClickListener(v -> FirebaseFirestore.getInstance().collection("documents_tree").document(d.docId).delete());
+                    del.setOnClickListener(v -> confirmDeleteDoc(d));
                     row.addView(tv);
                     row.addView(del);
                     b.addView(row);
@@ -155,7 +163,35 @@ public class DocumentsFragment extends Fragment {
         }
     }
 
+    private void confirmDeletePayment(Models.ClientPayment p) {
+        if (p.docId == null) return;
+        new AlertDialog.Builder(requireContext())
+                .setTitle("حذف إيصال السداد")
+                .setMessage("هل تريد حذف دفعة (" + p.clientName + " - " + UiKit.fmtMoney(p.amount) + ") وإزالة حركتها من الخزنة؟")
+                .setPositiveButton("حذف", (d, w) -> {
+                    FirebaseFirestore.getInstance().collection("client_payments").document(p.docId).delete();
+                    FirestoreRepo.deleteLinkedTransactions(session.getCompanyId(), p.id, null);
+                    UiKit.toast(getContext(), "✓ تم حذف الدفعة وتحديث الخزنة");
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    private void confirmDeleteDoc(Models.DocumentNode doc) {
+        if (doc.docId == null) return;
+        new AlertDialog.Builder(requireContext())
+                .setTitle("حذف المستند")
+                .setMessage("هل تريد حذف المستند (" + doc.title + ") نهائياً؟")
+                .setPositiveButton("حذف", (d, w) -> {
+                    FirebaseFirestore.getInstance().collection("documents_tree").document(doc.docId).delete();
+                    UiKit.toast(getContext(), "✓ تم حذف المستند");
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
     private void openAddDocDialog() {
+        final List<Models.Client> snapClients = new ArrayList<>(clients);
         LinearLayout box = new LinearLayout(requireContext());
         box.setOrientation(LinearLayout.VERTICAL);
         int p = UiKit.dp(requireContext(), 16);
@@ -164,12 +200,17 @@ public class DocumentsFragment extends Fragment {
         Spinner spCat = UiKit.spinner(requireContext(), CATS);
         List<String> cNames = new ArrayList<>();
         cNames.add("-- عام (بدون عميل) --");
-        for (Models.Client c : clients) cNames.add(c.name);
+        for (Models.Client c : snapClients) cNames.add(c.name);
         Spinner spClient = UiKit.spinner(requireContext(), cNames);
 
+        LinearLayout docFieldsBox = new LinearLayout(requireContext());
+        docFieldsBox.setOrientation(LinearLayout.VERTICAL);
         EditText etTitle = UiKit.input(requireContext(), "عنوان المستند / البيان");
         EditText etExp = UiKit.input(requireContext(), "تاريخ الاستحقاق (YYYY-MM-DD)");
         Spinner spTag = UiKit.spinner(requireContext(), Arrays.asList("عادي", "مهم", "سري للغاية"));
+        docFieldsBox.addView(etTitle);
+        docFieldsBox.addView(etExp);
+        docFieldsBox.addView(spTag);
 
         LinearLayout payBox = new LinearLayout(requireContext());
         payBox.setOrientation(LinearLayout.VERTICAL);
@@ -183,19 +224,19 @@ public class DocumentsFragment extends Fragment {
 
         spCat.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                payBox.setVisibility("المدفوعات والتحويلات البنكية".equals(CATS.get(pos)) ? View.VISIBLE : View.GONE);
+                boolean isPayCat = "المدفوعات والتحويلات البنكية".equals(CATS.get(pos));
+                payBox.setVisibility(isPayCat ? View.VISIBLE : View.GONE);
+                docFieldsBox.setVisibility(isPayCat ? View.GONE : View.VISIBLE);
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
         box.addView(spCat);
         box.addView(spClient);
-        box.addView(etTitle);
-        box.addView(etExp);
-        box.addView(spTag);
+        box.addView(docFieldsBox);
         box.addView(payBox);
 
-        android.widget.ScrollView sv = new android.widget.ScrollView(requireContext());
+        ScrollView sv = new ScrollView(requireContext());
         sv.addView(box);
 
         new AlertDialog.Builder(requireContext())
@@ -204,16 +245,17 @@ public class DocumentsFragment extends Fragment {
                 .setPositiveButton("حفظ سحابياً", (d, w) -> {
                     String cat = spCat.getSelectedItem().toString();
                     int cIdx = spClient.getSelectedItemPosition();
-                    String cName = cIdx > 0 ? clients.get(cIdx - 1).name : "";
-                    String cId = cIdx > 0 ? clients.get(cIdx - 1).docId : "";
+                    String cName = (cIdx > 0 && cIdx - 1 < snapClients.size()) ? snapClients.get(cIdx - 1).name : "";
+                    String cId = (cIdx > 0 && cIdx - 1 < snapClients.size()) ? snapClients.get(cIdx - 1).docId : "";
                     String today = UiKit.today();
+                    long nowTs = System.currentTimeMillis();
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
 
                     if ("المدفوعات والتحويلات البنكية".equals(cat)) {
                         double amt;
                         try { amt = Double.parseDouble(etAmt.getText().toString().trim()); } catch (Exception e) { amt = 0; }
                         if (amt <= 0 || cName.isEmpty()) {
-                            UiKit.toast(requireContext(), "⚠️ اختر العميل وأدخل مبلغاً صحيحاً");
+                            UiKit.toast(getContext(), "⚠️ اختر العميل وأدخل مبلغاً صحيحاً");
                             return;
                         }
                         String payId = "PAY-" + (1000 + new Random().nextInt(9000));
@@ -221,23 +263,30 @@ public class DocumentsFragment extends Fragment {
                         Map<String, Object> pm = new HashMap<>();
                         pm.put("companyId", session.getCompanyId());
                         pm.put("id", payId);
-                        pm.put("clientId", cId);
+                        pm.put("clientId", cId == null ? "" : cId);
                         pm.put("clientName", cName);
                         pm.put("amount", amt);
                         pm.put("method", method);
                         pm.put("ref", etRef.getText().toString().trim());
                         pm.put("date", today);
+                        pm.put("createdAt", nowTs);
                         db.collection("client_payments").add(pm);
 
                         Map<String, Object> tx = new HashMap<>();
                         tx.put("companyId", session.getCompanyId());
+                        tx.put("id", "TX-" + (10000 + new Random().nextInt(90000)));
                         tx.put("paymentId", payId);
                         tx.put("type", "إيراد");
                         tx.put("amount", amt);
+                        tx.put("method", method);
+                        tx.put("category", "تحصيل مديونية عميل");
+                        tx.put("clientId", cId == null ? "" : cId);
+                        tx.put("clientName", cName);
                         tx.put("desc", "تحصيل دفعة (" + method + ") من العميل " + cName);
                         tx.put("date", today);
+                        tx.put("createdAt", nowTs);
                         db.collection("transactions").add(tx);
-                        UiKit.toast(requireContext(), "✓ تم تسجيل الدفعة وإضافتها للخزنة");
+                        UiKit.toast(getContext(), "✓ تم تسجيل الدفعة وإضافتها للخزنة");
                     } else {
                         String title = etTitle.getText().toString().trim();
                         if (title.isEmpty()) title = cat + (cName.isEmpty() ? "" : " - " + cName);
@@ -245,7 +294,7 @@ public class DocumentsFragment extends Fragment {
                         m.put("companyId", session.getCompanyId());
                         m.put("category", cat);
                         m.put("title", title);
-                        m.put("clientId", cId);
+                        m.put("clientId", cId == null ? "" : cId);
                         m.put("clientName", cName);
                         String exp = etExp.getText().toString().trim();
                         m.put("expiryDate", exp.isEmpty() ? "غير محدد" : exp);
@@ -253,7 +302,7 @@ public class DocumentsFragment extends Fragment {
                         m.put("date", today);
                         m.put("admin", session.getAdminName());
                         db.collection("documents_tree").add(m);
-                        UiKit.toast(requireContext(), "✓ تم حفظ المستند في الأرشيف");
+                        UiKit.toast(getContext(), "✓ تم حفظ المستند في الأرشيف");
                     }
                 })
                 .setNegativeButton("إلغاء", null)

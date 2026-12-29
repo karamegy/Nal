@@ -36,6 +36,7 @@ class EIDCOCore {
                 'map.html',
                 'auth.html',
                 'privacy.html',
+                'terms.html',
                 'settings.html',
                 'remote.html',
                 'users.html',
@@ -147,7 +148,7 @@ class EIDCOCore {
      * التحقق التلقائي من تسجيل الدخول وتوثيق الجلسة لكل الصفحات
      */
     checkAuthGuard() {
-        const publicPages = ['auth.html', 'privacy.html'];
+        const publicPages = ['auth.html', 'privacy.html', 'terms.html'];
         const currentPage = this.state.activeModule;
 
         if (!publicPages.includes(currentPage)) {

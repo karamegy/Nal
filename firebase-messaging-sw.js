@@ -13,10 +13,12 @@ firebase.initializeApp({
 const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
-    const notificationTitle = payload.notification.title || "تنبيه EIDCO OS";
+    const notif = (payload && payload.notification) || {};
+    const data = (payload && payload.data) || {};
+    const notificationTitle = notif.title || data.title || "تنبيه EIDCO OS";
     const notificationOptions = {
-        body: payload.notification.body || "",
-        icon: "/assets/icon.png"
+        body: notif.body || data.body || data.message || "",
+        icon: "./icon-new-192.png"
     };
 
     self.registration.showNotification(notificationTitle, notificationOptions);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eidco-v30-cache'; // تم تحديث الإصدار لضمان سحب الملفات الجديدة
+const CACHE_NAME = 'eidco-v31-cache';
 const assetsToCache = [
   './index.html',
   './auth.html',
@@ -17,19 +17,16 @@ const assetsToCache = [
   './settings.html',
   './tv.html',
   './documents.html',
+  './intelligence.html',
+  './accounts-tree.html',
   './privacy.html',
+  './terms.html',
   './remote.html',
   './eidco-core.js',
   './firebase-config.js',
   './manifest.json',
-  './icon-192.png',
-  './icon-512.png',
   './icon-new-192.png',
-  './icon-new-512.png',
-  './accounts-tree.html',
-  './sitemap.xml',
-  './robots.txt',
-  './googleeb8d677c7529419b.html'
+  './icon-new-512.png'
 ];
 
 self.addEventListener('install', (e) => {
@@ -59,35 +56,42 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  let requestURL = new URL(e.request.url);
+  const requestURL = new URL(e.request.url);
 
-  // السماح لطلبات Vercel أو طلبات POST بالمرور مباشرة عبر الشبكة دون اعتراض
-  if (requestURL.hostname.includes('vercel.app') || e.request.method !== 'GET') {
-    return; 
+  // تجاوز طلبات غير GET أو الطلبات الخارجية (Firebase / Vercel / APIs)
+  if (e.request.method !== 'GET'
+      || requestURL.origin !== self.location.origin
+      || requestURL.hostname.includes('vercel.app')
+      || requestURL.pathname.startsWith('/api/')) {
+    return;
   }
 
-  // تم تصحيح الشرط ليطابق مسار /Nal/ بدلاً من الجذر الرئيسي /
-  if (e.request.mode === 'navigate' || requestURL.pathname.endsWith('.html') || requestURL.pathname === '/Nal/' || requestURL.pathname === '/Nal') {
+  if (e.request.mode === 'navigate'
+      || requestURL.pathname.endsWith('.html')
+      || requestURL.pathname === '/Nal/'
+      || requestURL.pathname === '/Nal'
+      || requestURL.pathname === '/') {
     e.respondWith(
       fetch(e.request)
         .then(networkResponse => {
-          return caches.open(CACHE_NAME).then(cache => {
-            cache.put(e.request, networkResponse.clone());
-            return networkResponse;
-          });
+          if (networkResponse && networkResponse.ok) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(e.request, clone));
+          }
+          return networkResponse;
         })
-        .catch(() => {
-          return caches.match(e.request) || caches.match('./index.html');
-        })
+        .catch(() => caches.match(e.request).then(cached => cached || caches.match('./index.html')))
     );
   } else {
     e.respondWith(
       caches.match(e.request).then((response) => {
-        return response || fetch(e.request).then(networkResponse => {
-          return caches.open(CACHE_NAME).then(cache => {
-            cache.put(e.request, networkResponse.clone());
-            return networkResponse;
-          });
+        if (response) return response;
+        return fetch(e.request).then(networkResponse => {
+          if (networkResponse && networkResponse.ok) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(e.request, clone));
+          }
+          return networkResponse;
         });
       })
     );

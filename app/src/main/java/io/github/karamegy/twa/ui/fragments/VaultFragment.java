@@ -14,6 +14,7 @@ import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
@@ -60,7 +62,7 @@ public class VaultFragment extends Fragment {
         View page = UiKit.pageScroll(requireContext(), root);
 
         LinearLayout topBtns = UiKit.row(requireContext());
-        Button btnAdd = UiKit.button(requireContext(), "➕ تسجيل حركة نقدية (إيراد / مصروف)", UiKit.C_PRIMARY);
+        Button btnAdd = UiKit.button(requireContext(), "➕ تسجيل حركة نقدية", UiKit.C_PRIMARY);
         btnAdd.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         btnAdd.setOnClickListener(v -> openAddTxDialog());
         Button btnJson = UiKit.smallButton(requireContext(), "⬇️ JSON", UiKit.C_EMERALD, Color.WHITE);
@@ -90,7 +92,7 @@ public class VaultFragment extends Fragment {
         });
         root.addView(etSearch);
 
-        spFilter = UiKit.spinner(requireContext(), Arrays.asList("الكل", "إيراد", "مصروف"));
+        spFilter = UiKit.spinner(requireContext(), Arrays.asList("الكل", "إيراد", "مصروف", "آجل"));
         spFilter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) { renderList(); }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
@@ -108,11 +110,11 @@ public class VaultFragment extends Fragment {
     }
 
     private void renderList() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         double inc = 0, exp = 0;
         for (Models.TransactionItem t : transactions) {
-            if ("إيراد".equals(t.type)) inc += t.amount;
-            else if ("مصروف".equals(t.type)) exp += t.amount;
+            if (Models.isIncomeType(t.type)) inc += t.amount;
+            else if (Models.isExpenseType(t.type)) exp += t.amount;
         }
         tvNet.setText(UiKit.fmtMoney(inc - exp));
         tvInc.setText(UiKit.fmtMoney(inc));
@@ -120,16 +122,31 @@ public class VaultFragment extends Fragment {
         tvCount.setText(transactions.size() + " حركة");
 
         String filter = spFilter.getSelectedItem() != null ? spFilter.getSelectedItem().toString() : "الكل";
-        String q = etSearch.getText().toString().trim().toLowerCase();
+        String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
 
         listBox.removeAllViews();
+        int shown = 0;
         for (int i = transactions.size() - 1; i >= 0; i--) {
             Models.TransactionItem t = transactions.get(i);
-            if (!"الكل".equals(filter) && !filter.equals(t.type)) continue;
-            if (!q.isEmpty() && !t.desc.toLowerCase().contains(q) && !t.id.toLowerCase().contains(q) && !t.clientName.toLowerCase().contains(q))
+            if ("إيراد".equals(filter) && !Models.isIncomeType(t.type)) continue;
+            if ("مصروف".equals(filter) && !Models.isExpenseType(t.type)) continue;
+            if ("آجل".equals(filter) && !Models.isCreditType(t.type)) continue;
+            if (!q.isEmpty() && !t.desc.toLowerCase(Locale.ROOT).contains(q)
+                    && !t.id.toLowerCase(Locale.ROOT).contains(q)
+                    && !t.clientName.toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
+            }
+            shown++;
 
-            boolean isInc = "إيراد".equals(t.type);
+            boolean isInc = Models.isIncomeType(t.type);
+            boolean isCredit = Models.isCreditType(t.type);
+            String badgeTxt = isInc ? ("+" + UiKit.fmtMoney(t.amount))
+                    : (isCredit ? ("آجل " + UiKit.fmtMoney(t.amount)) : ("-" + UiKit.fmtMoney(t.amount)));
+            int badgeBg = isInc ? Color.parseColor("#D1FAE5")
+                    : (isCredit ? Color.parseColor("#FEF3C7") : Color.parseColor("#FFE4E6"));
+            int badgeFg = isInc ? UiKit.C_EMERALD
+                    : (isCredit ? Color.parseColor("#B45309") : UiKit.C_ROSE);
+
             MaterialCardView card = UiKit.card(requireContext());
             LinearLayout b = UiKit.cardBody(requireContext(), card);
 
@@ -141,10 +158,7 @@ public class VaultFragment extends Fragment {
             tvId.setTypeface(null, Typeface.BOLD);
             tvId.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             top.addView(tvId);
-            top.addView(UiKit.badge(requireContext(),
-                    (isInc ? "+" : "-") + UiKit.fmtMoney(t.amount),
-                    isInc ? Color.parseColor("#D1FAE5") : Color.parseColor("#FFE4E6"),
-                    isInc ? UiKit.C_EMERALD : UiKit.C_ROSE));
+            top.addView(UiKit.badge(requireContext(), badgeTxt, badgeBg, badgeFg));
             b.addView(top);
 
             TextView desc = new TextView(requireContext());
@@ -165,9 +179,13 @@ public class VaultFragment extends Fragment {
 
             listBox.addView(card);
         }
+        if (shown == 0) {
+            listBox.addView(UiKit.label(requireContext(), "لا توجد حركات مالية مطابقة حالياً."));
+        }
     }
 
     private void openAddTxDialog() {
+        final List<Models.Client> snapClients = new ArrayList<>(clients);
         LinearLayout box = new LinearLayout(requireContext());
         box.setOrientation(LinearLayout.VERTICAL);
         int p = UiKit.dp(requireContext(), 16);
@@ -180,7 +198,7 @@ public class VaultFragment extends Fragment {
 
         List<String> cNames = new ArrayList<>();
         cNames.add("-- عام (بدون عميل) --");
-        for (Models.Client c : clients) cNames.add(c.name);
+        for (Models.Client c : snapClients) cNames.add(c.name);
         Spinner spClient = UiKit.spinner(requireContext(), cNames);
 
         EditText etDesc = UiKit.input(requireContext(), "البيان والتفاصيل...");
@@ -191,7 +209,7 @@ public class VaultFragment extends Fragment {
         box.addView(spClient);
         box.addView(etDesc);
 
-        android.widget.ScrollView sv = new android.widget.ScrollView(requireContext());
+        ScrollView sv = new ScrollView(requireContext());
         sv.addView(box);
 
         new AlertDialog.Builder(requireContext())
@@ -201,46 +219,51 @@ public class VaultFragment extends Fragment {
                     double amt;
                     try { amt = Double.parseDouble(etAmt.getText().toString().trim()); } catch (Exception e) { amt = 0; }
                     if (amt <= 0) {
-                        UiKit.toast(requireContext(), "⚠️ أدخل مبلغاً صحيحاً");
+                        UiKit.toast(getContext(), "⚠️ أدخل مبلغاً صحيحاً");
                         return;
                     }
                     String type = spType.getSelectedItem().toString();
                     String method = spMethod.getSelectedItem().toString();
                     String cat = spCat.getSelectedItem().toString();
                     int cIdx = spClient.getSelectedItemPosition();
-                    String cName = cIdx > 0 ? clients.get(cIdx - 1).name : "";
-                    String cId = cIdx > 0 ? clients.get(cIdx - 1).docId : "";
+                    String cName = (cIdx > 0 && cIdx - 1 < snapClients.size()) ? snapClients.get(cIdx - 1).name : "";
+                    String cId = (cIdx > 0 && cIdx - 1 < snapClients.size()) ? snapClients.get(cIdx - 1).docId : "";
                     String desc = etDesc.getText().toString().trim();
                     if (desc.isEmpty()) desc = "حركة خزنة مباشرة";
                     String today = UiKit.today();
+                    long nowTs = System.currentTimeMillis();
+                    String payId = ("إيراد".equals(type) && !cName.isEmpty()) ? ("PAY-" + (1000 + new Random().nextInt(9000))) : "";
 
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
                     Map<String, Object> m = new HashMap<>();
                     m.put("companyId", session.getCompanyId());
                     m.put("id", "TX-" + (10000 + new Random().nextInt(90000)));
+                    if (!payId.isEmpty()) m.put("paymentId", payId);
                     m.put("type", type);
                     m.put("amount", amt);
                     m.put("method", method);
                     m.put("category", cat);
-                    m.put("clientId", cId);
+                    m.put("clientId", cId == null ? "" : cId);
                     m.put("clientName", cName);
                     m.put("desc", desc);
                     m.put("date", today);
+                    m.put("createdAt", nowTs);
                     m.put("admin", session.getAdminName());
                     db.collection("transactions").add(m);
 
-                    if ("إيراد".equals(type) && !cName.isEmpty()) {
+                    if (!payId.isEmpty()) {
                         Map<String, Object> pm = new HashMap<>();
                         pm.put("companyId", session.getCompanyId());
-                        pm.put("id", "PAY-" + (1000 + new Random().nextInt(9000)));
-                        pm.put("clientId", cId);
+                        pm.put("id", payId);
+                        pm.put("clientId", cId == null ? "" : cId);
                         pm.put("clientName", cName);
                         pm.put("amount", amt);
                         pm.put("method", method);
                         pm.put("date", today);
+                        pm.put("createdAt", nowTs);
                         db.collection("client_payments").add(pm);
                     }
-                    UiKit.toast(requireContext(), "✓ تم حفظ الحركة النقدية وتحديث الرصيد");
+                    UiKit.toast(getContext(), "✓ تم حفظ الحركة النقدية وتحديث الرصيد");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -255,11 +278,18 @@ public class VaultFragment extends Fragment {
                 .setPositiveButton("تحديث", (d, w) -> {
                     double amt;
                     try { amt = Double.parseDouble(et.getText().toString().trim()); } catch (Exception e) { amt = 0; }
-                    if (amt > 0 && t.docId != null) {
+                    if (amt <= 0) {
+                        UiKit.toast(getContext(), "⚠️ أدخل مبلغاً صحيحاً أكبر من صفر");
+                        return;
+                    }
+                    if (t.docId != null) {
                         Map<String, Object> upd = new HashMap<>();
                         upd.put("amount", amt);
                         FirebaseFirestore.getInstance().collection("transactions").document(t.docId).update(upd);
-                        UiKit.toast(requireContext(), "✓ تم تعديل المبلغ");
+                        if (!t.paymentId.isEmpty()) {
+                            FirestoreRepo.syncOrDeleteLinkedPayment(session.getCompanyId(), t.paymentId, amt);
+                        }
+                        UiKit.toast(getContext(), "✓ تم تعديل المبلغ");
                     }
                 })
                 .setNegativeButton("إلغاء", null)
@@ -272,7 +302,10 @@ public class VaultFragment extends Fragment {
                 .setMessage("هل أنت متأكد من حذف (" + t.desc + ")؟")
                 .setPositiveButton("حذف", (d, w) -> {
                     if (t.docId != null) FirebaseFirestore.getInstance().collection("transactions").document(t.docId).delete();
-                    UiKit.toast(requireContext(), "✓ تم الحذف");
+                    if (!t.paymentId.isEmpty()) {
+                        FirestoreRepo.syncOrDeleteLinkedPayment(session.getCompanyId(), t.paymentId, null);
+                    }
+                    UiKit.toast(getContext(), "✓ تم الحذف");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();

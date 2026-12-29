@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import io.github.karamegy.twa.R;
@@ -72,21 +74,30 @@ public class DashboardFragment extends Fragment {
         bb.addView(t2);
         root.addView(banner);
 
-        // Quick Actions Row
-        LinearLayout actRow = UiKit.row(requireContext());
-        Button btnPurge = UiKit.smallButton(requireContext(), "🧹 تطهير الخزنة", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
-        btnPurge.setOnClickListener(v -> purgeInvalidTransactions());
-        Button btnFix = UiKit.smallButton(requireContext(), "✨ إصلاح الأرقام", Color.parseColor("#FEF3C7"), Color.parseColor("#B45309"));
-        btnFix.setOnClickListener(v -> fixCorruptedInvoices());
+        // Quick Actions Row (horizontally scrollable for narrow phones)
+        HorizontalScrollView actScroll = new HorizontalScrollView(requireContext());
+        actScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout actRow = new LinearLayout(requireContext());
+        actRow.setOrientation(LinearLayout.HORIZONTAL);
+        actRow.setPadding(0, 0, 0, UiKit.dp(requireContext(), 8));
+
         Button btnPdf = UiKit.smallButton(requireContext(), "📄 تصدير PDF", UiKit.C_PRIMARY, Color.WHITE);
         btnPdf.setOnClickListener(v -> exportDashboardPdf());
         Button btnShare = UiKit.smallButton(requireContext(), "📤 مشاركة", UiKit.C_EMERALD, Color.WHITE);
         btnShare.setOnClickListener(v -> shareSummary());
-        actRow.addView(btnPurge);
-        actRow.addView(btnFix);
         actRow.addView(btnPdf);
         actRow.addView(btnShare);
-        root.addView(actRow);
+
+        if (session.isSystemAdmin()) {
+            Button btnFix = UiKit.smallButton(requireContext(), "✨ مراجعة الأرقام", Color.parseColor("#FEF3C7"), Color.parseColor("#B45309"));
+            btnFix.setOnClickListener(v -> fixCorruptedInvoices());
+            Button btnPurge = UiKit.smallButton(requireContext(), "🧹 تطهير الخزنة", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
+            btnPurge.setOnClickListener(v -> purgeInvalidTransactions());
+            actRow.addView(btnFix);
+            actRow.addView(btnPurge);
+        }
+        actScroll.addView(actRow);
+        root.addView(actScroll);
 
         // 4 KPI Cards
         tvVault = new TextView(requireContext());
@@ -191,13 +202,16 @@ public class DashboardFragment extends Fragment {
     }
 
     private void renderUi() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         double inc = 0, exp = 0, sales = 0, profit = 0;
         for (Models.TransactionItem t : transactions) {
-            if ("إيراد".equals(t.type)) inc += t.amount;
-            else if ("مصروف".equals(t.type)) exp += t.amount;
+            if (Models.isIncomeType(t.type)) inc += t.amount;
+            else if (Models.isExpenseType(t.type)) exp += t.amount;
         }
+        List<Models.Invoice> activeInvoices = new ArrayList<>();
         for (Models.Invoice i : invoices) {
+            if (Models.isCancelledInvoice(i)) continue;
+            activeInvoices.add(i);
             sales += i.total;
             profit += i.profit;
         }
@@ -208,29 +222,33 @@ public class DashboardFragment extends Fragment {
         tvProfits.setText(UiKit.fmtMoney(profit));
         tvClientsProducts.setText(clients.size() + " عميل • " + products.size() + " صنف");
 
-        // Chart data (last 8 invoices)
+        // Chart data (last 8 active invoices chronologically)
         List<String> lbls = new ArrayList<>();
         List<Double> vals = new ArrayList<>();
-        int start = Math.max(0, invoices.size() - 8);
-        for (int i = start; i < invoices.size(); i++) {
-            lbls.add(invoices.get(i).id);
-            vals.add(invoices.get(i).total);
+        int start = Math.max(0, activeInvoices.size() - 8);
+        for (int i = start; i < activeInvoices.size(); i++) {
+            lbls.add(activeInvoices.get(i).id);
+            vals.add(activeInvoices.get(i).total);
         }
         chartView.setData(lbls, vals);
 
         // Batch invoices list
         batchListBox.removeAllViews();
-        String q = etSearch.getText().toString().trim().toLowerCase();
+        String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
         int shown = 0;
         for (int i = invoices.size() - 1; i >= 0; i--) {
             Models.Invoice inv = invoices.get(i);
             if (!inv.isBatch) continue;
-            if (!q.isEmpty() && !inv.id.toLowerCase().contains(q) && !inv.client.toLowerCase().contains(q)) continue;
+            if (!q.isEmpty() && !inv.id.toLowerCase(Locale.ROOT).contains(q)
+                    && !inv.client.toLowerCase(Locale.ROOT).contains(q)) {
+                continue;
+            }
             TextView tv = new TextView(requireContext());
             tv.setText("• " + inv.id + " | " + inv.client + " | " + UiKit.fmtMoney(inv.total) + " (" + inv.date + ")");
             tv.setTextColor(UiKit.C_TEXT);
             tv.setTextSize(12f);
             tv.setPadding(0, UiKit.dp(requireContext(), 4), 0, UiKit.dp(requireContext(), 4));
+            tv.setOnClickListener(v -> UiKit.showInvoicePreviewDialog(requireContext(), inv, session.getCompanyId()));
             batchListBox.addView(tv);
             batchListBox.addView(UiKit.divider(requireContext()));
             if (++shown >= 8) break;
@@ -248,12 +266,18 @@ public class DashboardFragment extends Fragment {
         for (int i = transactions.size() - 1; i >= tStart; i--) {
             Models.TransactionItem t = transactions.get(i);
             TextView tv = new TextView(requireContext());
-            boolean isInc = "إيراد".equals(t.type);
-            tv.setText((isInc ? "🟢 +" : "🔴 -") + UiKit.fmtMoney(t.amount) + " | " + t.desc + " (" + t.date + ")");
-            tv.setTextColor(isInc ? UiKit.C_EMERALD : UiKit.C_ROSE);
+            boolean isInc = Models.isIncomeType(t.type);
+            boolean isCredit = Models.isCreditType(t.type);
+            String prefix = isInc ? "🟢 +" : (isCredit ? "🟠 آجل " : "🔴 -");
+            int color = isInc ? UiKit.C_EMERALD : (isCredit ? Color.parseColor("#B45309") : UiKit.C_ROSE);
+            tv.setText(prefix + UiKit.fmtMoney(t.amount) + " | " + t.desc + " (" + t.date + ")");
+            tv.setTextColor(color);
             tv.setTextSize(12f);
             tv.setPadding(0, UiKit.dp(requireContext(), 3), 0, UiKit.dp(requireContext(), 3));
             logsListBox.addView(tv);
+        }
+        if (transactions.isEmpty()) {
+            logsListBox.addView(UiKit.label(requireContext(), "لا توجد حركات مالية مسجلة بعد."));
         }
     }
 
@@ -262,8 +286,8 @@ public class DashboardFragment extends Fragment {
         if ("vault".equals(type)) {
             double inc = 0, exp = 0;
             for (Models.TransactionItem t : transactions) {
-                if ("إيراد".equals(t.type)) inc += t.amount;
-                else if ("مصروف".equals(t.type)) exp += t.amount;
+                if (Models.isIncomeType(t.type)) inc += t.amount;
+                else if (Models.isExpenseType(t.type)) exp += t.amount;
             }
             sb.append("الإيرادات: ").append(UiKit.fmtMoney(inc)).append("\n");
             sb.append("المصروفات: ").append(UiKit.fmtMoney(exp)).append("\n");
@@ -276,7 +300,7 @@ public class DashboardFragment extends Fragment {
                 sb.append("• ").append(inv.id).append(" (").append(inv.client).append("): ").append(UiKit.fmtMoney(inv.total)).append("\n");
             }
         } else if ("profits".equals(type)) {
-            sb.append("إجمالي صافي الأرباح: ").append(tvProfits.getText()).append("\nتُحسب الأرباح تلقائياً من فرق سعر البيع وتكلفة الشراء.");
+            sb.append("إجمالي صافي الأرباح: ").append(tvProfits.getText()).append("\nتُحسب الأرباح تلقائياً من فرق سعر البيع وتكلفة الشراء بعد الخصم.");
         } else {
             sb.append("عدد العملاء: ").append(clients.size()).append("\nعدد أصناف المخزن: ").append(products.size()).append("\n\n");
             for (int i = 0; i < Math.min(8, clients.size()); i++) {
@@ -291,18 +315,24 @@ public class DashboardFragment extends Fragment {
     }
 
     private void purgeInvalidTransactions() {
+        List<Models.TransactionItem> suspicious = new ArrayList<>();
+        for (Models.TransactionItem t : transactions) {
+            if ((t.amount <= 0 || Double.isNaN(t.amount) || t.amount > 10000000) && t.docId != null) {
+                suspicious.add(t);
+            }
+        }
+        if (suspicious.isEmpty()) {
+            UiKit.toast(getContext(), "✓ الخزنة نظيفة ولا توجد حركات غير صالحة");
+            return;
+        }
         new AlertDialog.Builder(requireContext())
                 .setTitle("تطهير الخزنة")
-                .setMessage("هل تريد إزالة الحركات الوهمية التي تتجاوز مليون جنيه؟")
+                .setMessage("تم رصد " + suspicious.size() + " حركة بمبالغ غير صالحة (≤ 0 أو أكبر من 10 مليون). هل تريد حذفها؟")
                 .setPositiveButton("تطهير", (d, w) -> {
-                    int count = 0;
-                    for (Models.TransactionItem t : transactions) {
-                        if (t.amount > 1000000 && t.docId != null) {
-                            FirebaseFirestore.getInstance().collection("transactions").document(t.docId).delete();
-                            count++;
-                        }
+                    for (Models.TransactionItem t : suspicious) {
+                        FirebaseFirestore.getInstance().collection("transactions").document(t.docId).delete();
                     }
-                    UiKit.toast(requireContext(), "✓ تم إزالة " + count + " حركة غير صالحة");
+                    UiKit.toast(getContext(), "✓ تم إزالة " + suspicious.size() + " حركة غير صالحة");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -310,19 +340,33 @@ public class DashboardFragment extends Fragment {
 
     private void fixCorruptedInvoices() {
         new AlertDialog.Builder(requireContext())
-                .setTitle("إصلاح الأرقام المضخمة")
-                .setMessage("فحص وإصلاح أي فواتير تحتوي على أرقام غير منطقية سحابياً؟")
-                .setPositiveButton("إصلاح", (d, w) -> {
+                .setTitle("مراجعة وضبط إجماليات الفواتير")
+                .setMessage("سيتم إعادة حساب إجمالي أي فاتورة لا يتطابق مجموعها مع أصنافها الفعلية.")
+                .setPositiveButton("مراجعة وإصلاح", (d, w) -> {
                     int fixed = 0;
                     for (Models.Invoice inv : invoices) {
-                        if (inv.total > 10000000 && inv.docId != null) {
+                        if (inv.docId == null) continue;
+                        double computed = 0;
+                        if (inv.items != null && !inv.items.isEmpty()) {
+                            for (Models.InvoiceItem it : inv.items) {
+                                computed += it.qty * it.unitPrice;
+                            }
+                            computed = Math.max(0, computed - inv.discount);
+                        } else if (inv.qty > 0 && inv.unitPrice > 0) {
+                            computed = Math.max(0, inv.qty * inv.unitPrice - inv.discount);
+                        } else {
+                            continue;
+                        }
+                        if (Math.abs(computed - inv.total) > 0.01) {
                             Map<String, Object> upd = new HashMap<>();
-                            upd.put("total", 15000);
+                            upd.put("total", computed);
                             FirebaseFirestore.getInstance().collection("invoices").document(inv.docId).update(upd);
                             fixed++;
                         }
                     }
-                    UiKit.toast(requireContext(), "✓ تم فحص وضبط " + fixed + " فاتورة");
+                    UiKit.toast(getContext(), fixed > 0
+                            ? "✓ تم مراجعة وتصحيح " + fixed + " فاتورة بدقة"
+                            : "✓ جميع الفواتير مطابقة وسليمة 100%");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();

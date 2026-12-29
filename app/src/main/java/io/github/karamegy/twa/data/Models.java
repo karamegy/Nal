@@ -1,5 +1,7 @@
 package io.github.karamegy.twa.data;
 
+import com.google.firebase.Timestamp;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -9,15 +11,23 @@ public class Models {
     public static String str(Map<String, Object> m, String key, String def) {
         if (m == null) return def;
         Object v = m.get(key);
-        return v == null ? def : String.valueOf(v);
+        if (v == null) return def;
+        String s = String.valueOf(v).trim();
+        return s.isEmpty() ? def : s;
     }
 
     public static double num(Map<String, Object> m, String key) {
         if (m == null) return 0;
         Object v = m.get(key);
-        if (v instanceof Number) return ((Number) v).doubleValue();
+        if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            return Double.isNaN(d) || Double.isInfinite(d) ? 0 : d;
+        }
         if (v != null) {
-            try { return Double.parseDouble(String.valueOf(v)); } catch (Exception ignored) {}
+            try {
+                double d = Double.parseDouble(String.valueOf(v).trim());
+                return Double.isNaN(d) || Double.isInfinite(d) ? 0 : d;
+            } catch (Exception ignored) {}
         }
         return 0;
     }
@@ -32,12 +42,32 @@ public class Models {
     public static long lng(Map<String, Object> m, String key) {
         if (m == null) return 0;
         Object v = m.get(key);
+        if (v instanceof Timestamp) return ((Timestamp) v).toDate().getTime();
         if (v instanceof Number) return ((Number) v).longValue();
-        try { return Long.parseLong(String.valueOf(v)); } catch (Exception ignored) { return 0; }
+        if (v != null) {
+            try { return Long.parseLong(String.valueOf(v).trim()); } catch (Exception ignored) {}
+        }
+        return 0;
+    }
+
+    public static boolean isIncomeType(String type) {
+        return "إيراد".equals(type) || "income".equalsIgnoreCase(type);
+    }
+
+    public static boolean isExpenseType(String type) {
+        return "مصروف".equals(type) || "expense".equalsIgnoreCase(type);
+    }
+
+    public static boolean isCreditType(String type) {
+        return "آجل".equals(type) || "credit".equalsIgnoreCase(type);
+    }
+
+    public static boolean isCancelledInvoice(Invoice inv) {
+        return inv != null && "ملغي".equals(inv.orderStatus);
     }
 
     public static class Account {
-        public String docId, name, pin, role, companyId, email, phone, avatar, date;
+        public String docId, name, pin, role, companyId, email, phone, contact, avatar, date;
         public boolean isBanned;
 
         public static Account from(String docId, Map<String, Object> m) {
@@ -46,9 +76,10 @@ public class Models {
             a.name = str(m, "name", "مسؤول");
             a.pin = str(m, "pin", "1234");
             a.role = str(m, "role", "محاسب أول");
-            a.companyId = str(m, "companyId", "company_founder_karm");
-            a.email = str(m, "email", "");
-            a.phone = str(m, "phone", "");
+            a.companyId = str(m, "companyId", "");
+            a.contact = str(m, "contact", "");
+            a.email = str(m, "email", a.contact.contains("@") ? a.contact : "");
+            a.phone = str(m, "phone", !a.contact.contains("@") ? a.contact : "");
             a.avatar = str(m, "avatar", "");
             a.date = str(m, "date", "---");
             a.isBanned = bool(m, "isBanned");
@@ -63,9 +94,7 @@ public class Models {
         public static Client from(String docId, Map<String, Object> m) {
             Client c = new Client();
             c.docId = docId;
-            String n = str(m, "name", "");
-            if (n.isEmpty()) n = str(m, "clientName", str(m, "companyName", "عميل"));
-            c.name = n;
+            c.name = str(m, "name", str(m, "clientName", str(m, "companyName", "عميل")));
             c.phone = str(m, "phone", str(m, "mobile", ""));
             c.address = str(m, "address", "");
             c.date = str(m, "date", "---");
@@ -87,24 +116,36 @@ public class Models {
             p.barcode = str(m, "barcode", "");
             p.name = str(m, "name", str(m, "productName", "صنف"));
             p.buyPrice = num(m, "buyPrice");
-            p.sellPrice = num(m, "sellPrice");
-            if (p.sellPrice == 0) p.sellPrice = num(m, "price");
-            p.qty = num(m, "qty");
-            if (p.qty == 0) p.qty = num(m, "stock");
-            p.minQty = num(m, "minQty");
-            if (p.minQty == 0) p.minQty = 3;
+            if (m != null && m.containsKey("sellPrice")) {
+                p.sellPrice = num(m, "sellPrice");
+            } else {
+                p.sellPrice = num(m, "price");
+            }
+            if (m != null && m.containsKey("qty")) {
+                p.qty = num(m, "qty");
+            } else if (m != null && m.containsKey("quantity")) {
+                p.qty = num(m, "quantity");
+            } else {
+                p.qty = num(m, "stock");
+            }
+            if (m != null && m.containsKey("minQty")) {
+                p.minQty = num(m, "minQty");
+            } else {
+                p.minQty = 3;
+            }
             return p;
         }
     }
 
     public static class InvoiceItem {
-        public String code, prodName;
+        public String code, prodName, productDocId;
         public double qty, unitPrice, buyPrice, subtotal;
     }
 
     public static class Invoice {
-        public String docId, id, client, productCode, productName, date, paymentType, orderStatus, deliveryAddress;
+        public String docId, id, client, clientId, productCode, productDocId, productName, date, paymentType, orderStatus, deliveryAddress;
         public double qty, unitPrice, subtotal, discount, total, profit;
+        public long createdAt;
         public boolean isBatch, etaSubmitted;
         public List<InvoiceItem> items = new ArrayList<>();
 
@@ -114,9 +155,12 @@ public class Models {
             i.docId = docId;
             i.id = str(m, "id", str(m, "invoiceNumber", str(m, "batchNumber", docId)));
             i.client = str(m, "client", str(m, "clientName", "عميل عام"));
+            i.clientId = str(m, "clientId", "");
             i.productCode = str(m, "productCode", "");
+            i.productDocId = str(m, "productDocId", "");
             i.productName = str(m, "productName", "");
             i.qty = num(m, "qty");
+            if (i.qty == 0) i.qty = num(m, "quantity");
             i.unitPrice = num(m, "unitPrice");
             i.subtotal = num(m, "subtotal");
             i.discount = num(m, "discount");
@@ -126,22 +170,26 @@ public class Models {
             i.profit = num(m, "profit");
             if (i.profit == 0) i.profit = num(m, "totalProfit");
             i.date = str(m, "date", "---");
+            i.createdAt = lng(m, "createdAt");
             i.paymentType = str(m, "paymentType", "نقدي عند التسليم");
             i.orderStatus = str(m, "orderStatus", "قيد التجهيز");
             i.deliveryAddress = str(m, "deliveryAddress", "");
             i.isBatch = bool(m, "isBatch");
             i.etaSubmitted = bool(m, "etaSubmitted");
-            Object rawItems = m.get("items");
+            Object rawItems = m != null ? m.get("items") : null;
             if (rawItems instanceof List) {
                 for (Object o : (List<?>) rawItems) {
                     if (o instanceof Map) {
                         Map<String, Object> im = (Map<String, Object>) o;
                         InvoiceItem it = new InvoiceItem();
                         it.code = str(im, "code", "");
+                        it.productDocId = str(im, "productDocId", "");
                         it.prodName = str(im, "prodName", str(im, "name", "صنف"));
                         it.qty = num(im, "qty");
+                        if (it.qty == 0) it.qty = num(im, "quantity");
                         it.unitPrice = num(im, "unitPrice");
                         if (it.unitPrice == 0) it.unitPrice = num(im, "price");
+                        it.buyPrice = num(im, "buyPrice");
                         it.subtotal = num(im, "subtotal");
                         if (it.subtotal == 0) it.subtotal = it.qty * it.unitPrice;
                         i.items.add(it);
@@ -153,14 +201,16 @@ public class Models {
     }
 
     public static class TransactionItem {
-        public String docId, id, paymentId, type, method, category, clientId, clientName, desc, date, admin;
+        public String docId, id, paymentId, invoiceId, type, method, category, clientId, clientName, desc, date, admin;
         public double amount;
+        public long createdAt;
 
         public static TransactionItem from(String docId, Map<String, Object> m) {
             TransactionItem t = new TransactionItem();
             t.docId = docId;
             t.id = str(m, "id", "TX");
             t.paymentId = str(m, "paymentId", "");
+            t.invoiceId = str(m, "invoiceId", "");
             t.type = str(m, "type", "إيراد");
             t.amount = num(m, "amount");
             t.method = str(m, "method", "كاش");
@@ -170,6 +220,7 @@ public class Models {
             t.desc = str(m, "desc", str(m, "notes", str(m, "description", "---")));
             t.date = str(m, "date", "---");
             t.admin = str(m, "admin", "");
+            t.createdAt = lng(m, "createdAt");
             return t;
         }
     }
@@ -177,6 +228,7 @@ public class Models {
     public static class ClientPayment {
         public String docId, id, clientId, clientName, method, ref, date;
         public double amount;
+        public long createdAt;
 
         public static ClientPayment from(String docId, Map<String, Object> m) {
             ClientPayment p = new ClientPayment();
@@ -188,6 +240,7 @@ public class Models {
             p.method = str(m, "method", "كاش");
             p.ref = str(m, "ref", "---");
             p.date = str(m, "date", "---");
+            p.createdAt = lng(m, "createdAt");
             return p;
         }
     }
@@ -232,7 +285,7 @@ public class Models {
     }
 
     public static class ChatMessage {
-        public String docId, chatType, sender, text, time;
+        public String docId, chatType, sender, senderName, text, time;
         public long createdAt;
 
         public static ChatMessage from(String docId, Map<String, Object> m) {
@@ -240,6 +293,7 @@ public class Models {
             c.docId = docId;
             c.chatType = str(m, "chatType", "global");
             c.sender = str(m, "sender", "me");
+            c.senderName = str(m, "senderName", "");
             c.text = str(m, "text", "");
             c.time = str(m, "time", "");
             c.createdAt = lng(m, "createdAt");
@@ -248,16 +302,34 @@ public class Models {
     }
 
     public static class StoryItem {
-        public String docId, author, text;
+        public String docId, author, text, mediaType;
         public long createdAt;
 
+        @SuppressWarnings("unchecked")
         public static StoryItem from(String docId, Map<String, Object> m) {
             StoryItem s = new StoryItem();
             s.docId = docId;
             s.author = str(m, "author", "مسؤول");
-            Object media = m.get("media");
-            if (media instanceof String) s.text = (String) media;
-            else s.text = str(m, "text", "ستوري وسائط");
+            s.mediaType = "text";
+            Object media = m != null ? m.get("media") : null;
+            if (media instanceof String && !((String) media).trim().isEmpty()) {
+                s.text = ((String) media).trim();
+            } else if (media instanceof Map) {
+                Map<String, Object> mm = (Map<String, Object>) media;
+                s.mediaType = str(mm, "type", "media");
+                String caption = str(m, "text", "");
+                if (!caption.isEmpty()) {
+                    s.text = caption;
+                } else if ("video".equalsIgnoreCase(s.mediaType)) {
+                    s.text = "🎬 ستوري فيديو مرفق عبر بوابة الويب";
+                } else if ("image".equalsIgnoreCase(s.mediaType)) {
+                    s.text = "📷 ستوري صورة مرفقة عبر بوابة الويب";
+                } else {
+                    s.text = "📎 ستوري وسائط مرفقة";
+                }
+            } else {
+                s.text = str(m, "text", "ستوري وسائط");
+            }
             s.createdAt = lng(m, "createdAt");
             return s;
         }

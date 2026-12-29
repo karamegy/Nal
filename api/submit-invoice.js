@@ -53,12 +53,23 @@ export default async function handler(req, res) {
         let CLIENT_SECRET = process.env.ETA_CLIENT_SECRET;
 
         try {
-            const settingsSnap = await db.collection('settings').where('companyId', '==', companyId).limit(1).get();
-            if (!settingsSnap.empty) {
-                const companySettings = settingsSnap.docs[0].data();
-                if (companySettings.etaClientId && companySettings.etaClientSecret) {
-                    CLIENT_ID = companySettings.etaClientId;
-                    CLIENT_SECRET = companySettings.etaClientSecret;
+            const directDoc = await db.collection('settings').doc(`${companyId}_eta`).get();
+            if (directDoc.exists) {
+                const d = directDoc.data() || {};
+                if (d.etaClientId && d.etaClientSecret) {
+                    CLIENT_ID = d.etaClientId;
+                    CLIENT_SECRET = d.etaClientSecret;
+                }
+            }
+            if (!CLIENT_ID || !CLIENT_SECRET || (!directDoc.exists)) {
+                const settingsSnap = await db.collection('settings').where('companyId', '==', companyId).get();
+                for (const docSnap of settingsSnap.docs) {
+                    const companySettings = docSnap.data() || {};
+                    if (companySettings.etaClientId && companySettings.etaClientSecret) {
+                        CLIENT_ID = companySettings.etaClientId;
+                        CLIENT_SECRET = companySettings.etaClientSecret;
+                        break;
+                    }
                 }
             }
         } catch (dbErr) {

@@ -125,7 +125,7 @@ public class ChatFragment extends Fragment {
                     long now = System.currentTimeMillis();
                     for (DocumentSnapshot d : snap.getDocuments()) {
                         Models.StoryItem s = Models.StoryItem.from(d.getId(), d.getData());
-                        if (now - s.createdAt <= 86400000L) stories.add(s);
+                        if (s.createdAt == 0 || (now - s.createdAt <= 86400000L)) stories.add(s);
                     }
                     renderStoriesBar();
                 }));
@@ -135,7 +135,7 @@ public class ChatFragment extends Fragment {
     }
 
     private void renderStoriesBar() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         storiesRow.removeAllViews();
 
         Button bGlobal = UiKit.smallButton(requireContext(), "🌐 الشات العام", UiKit.C_PRIMARY, Color.WHITE);
@@ -160,15 +160,21 @@ public class ChatFragment extends Fragment {
     }
 
     private void openClientChatWithReport(Models.Client c) {
-        switchMode(c.docId, "فواتير ومراسلة العميل: " + c.name);
+        if (c.docId == null) return;
+        final String targetMode = c.docId;
+        switchMode(targetMode, "فواتير ومراسلة العميل: " + c.name);
         FirebaseFirestore.getInstance().collection("invoices")
                 .whereEqualTo("companyId", session.getCompanyId()).get()
                 .addOnSuccessListener(snap -> {
+                    if (!isAdded() || getContext() == null || !targetMode.equals(currentMode)) return;
                     StringBuilder sb = new StringBuilder("📄 تقرير فواتير العميل: " + c.name + "\n");
                     int count = 0;
                     for (DocumentSnapshot d : snap.getDocuments()) {
                         Models.Invoice inv = Models.Invoice.from(d.getId(), d.getData());
-                        if (inv.client != null && inv.client.trim().equalsIgnoreCase(c.name.trim())) {
+                        if (Models.isCancelledInvoice(inv)) continue;
+                        boolean match = (inv.clientId != null && inv.clientId.equals(c.docId))
+                                || (inv.client != null && inv.client.trim().equalsIgnoreCase(c.name.trim()));
+                        if (match) {
                             sb.append("• ").append(inv.id).append(" — ").append(UiKit.fmtMoney(inv.total)).append(" (").append(inv.date).append(")\n");
                             count++;
                         }
@@ -200,7 +206,7 @@ public class ChatFragment extends Fragment {
     }
 
     private void renderMessages() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         messagesBox.removeAllViews();
 
         if (!pendingReport.isEmpty()) {
@@ -224,13 +230,22 @@ public class ChatFragment extends Fragment {
             return;
         }
 
+        String myName = session.getAdminName();
         for (Models.ChatMessage m : messages) {
-            boolean isMe = "me".equals(m.sender);
             boolean isSys = "system".equals(m.sender);
+            boolean isMe = !isSys && (m.senderName.isEmpty() ? "me".equals(m.sender) : myName.equals(m.senderName));
             int bg = isSys ? UiKit.C_PRIMARY_DARK : (isMe ? UiKit.C_PRIMARY : Color.parseColor("#F1F5F9"));
             int fg = (isMe || isSys) ? Color.WHITE : UiKit.C_TEXT;
             MaterialCardView mc = UiKit.card(requireContext(), bg, bg);
             LinearLayout mb = UiKit.cardBody(requireContext(), mc);
+            if (!m.senderName.isEmpty()) {
+                TextView sn = new TextView(requireContext());
+                sn.setText(m.senderName);
+                sn.setTextColor(isMe || isSys ? Color.parseColor("#E0E7FF") : UiKit.C_PRIMARY);
+                sn.setTextSize(10f);
+                sn.setTypeface(null, Typeface.BOLD);
+                mb.addView(sn);
+            }
             TextView tv = new TextView(requireContext());
             tv.setText(m.text);
             tv.setTextColor(fg);
@@ -252,12 +267,13 @@ public class ChatFragment extends Fragment {
         m.put("companyId", session.getCompanyId());
         m.put("chatType", currentMode);
         m.put("sender", "me");
+        m.put("senderName", session.getAdminName());
         m.put("text", txt);
         m.put("time", UiKit.nowTime());
         m.put("createdAt", System.currentTimeMillis());
         FirebaseFirestore.getInstance().collection("messages").add(m);
         etMsg.setText("");
-        UiKit.haptic(requireContext());
+        UiKit.haptic(getContext());
     }
 
     private void openAddStoryDialog() {
@@ -268,14 +284,17 @@ public class ChatFragment extends Fragment {
                 .setView(et)
                 .setPositiveButton("نشر الآن", (d, w) -> {
                     String txt = et.getText().toString().trim();
-                    if (txt.isEmpty()) return;
+                    if (txt.isEmpty()) {
+                        UiKit.toast(getContext(), "⚠️ اكتب نص الستوري أولاً");
+                        return;
+                    }
                     Map<String, Object> m = new HashMap<>();
                     m.put("companyId", session.getCompanyId());
                     m.put("author", session.getAdminName());
                     m.put("media", txt);
                     m.put("createdAt", System.currentTimeMillis());
                     FirebaseFirestore.getInstance().collection("stories").add(m);
-                    UiKit.toast(requireContext(), "✓ تم نشر الستوري بنجاح");
+                    UiKit.toast(getContext(), "✓ تم نشر الستوري بنجاح");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -285,7 +304,9 @@ public class ChatFragment extends Fragment {
         StringBuilder sb = new StringBuilder("💬 سجل محادثة EIDCO: " + activeTitle + "\nالشركة: " + session.getCompanyId() + "\n\n");
         if (!pendingReport.isEmpty()) sb.append(pendingReport).append("\n\n");
         for (Models.ChatMessage m : messages) {
-            sb.append("[").append(m.time).append("] ").append(m.text).append("\n");
+            sb.append("[").append(m.time).append("] ");
+            if (!m.senderName.isEmpty()) sb.append(m.senderName).append(": ");
+            sb.append(m.text).append("\n");
         }
         return sb.toString();
     }

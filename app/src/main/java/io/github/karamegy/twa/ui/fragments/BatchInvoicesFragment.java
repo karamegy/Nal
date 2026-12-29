@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -21,6 +22,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
 import com.google.android.material.card.MaterialCardView;
+import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
 
@@ -91,7 +93,7 @@ public class BatchInvoicesFragment extends Fragment {
     }
 
     private void renderList() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         List<Models.Invoice> batches = new ArrayList<>();
         int pending = 0, shipping = 0, delivered = 0;
         for (Models.Invoice i : allInvoices) {
@@ -108,6 +110,10 @@ public class BatchInvoicesFragment extends Fragment {
         tvDelivered.setText(delivered + " طلب");
 
         listBox.removeAllViews();
+        if (batches.isEmpty()) {
+            listBox.addView(UiKit.label(requireContext(), "لا توجد طلبات جملة مسجلة حالياً."));
+            return;
+        }
         for (int idx = batches.size() - 1; idx >= 0; idx--) {
             Models.Invoice inv = batches.get(idx);
             MaterialCardView c = UiKit.card(requireContext());
@@ -121,7 +127,10 @@ public class BatchInvoicesFragment extends Fragment {
             tvId.setTypeface(null, Typeface.BOLD);
             tvId.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             top.addView(tvId);
-            top.addView(UiKit.badge(requireContext(), inv.orderStatus, Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY));
+            boolean isCancelled = Models.isCancelledInvoice(inv);
+            top.addView(UiKit.badge(requireContext(), inv.orderStatus,
+                    isCancelled ? Color.parseColor("#FFE4E6") : Color.parseColor("#EEF2FF"),
+                    isCancelled ? UiKit.C_ROSE : UiKit.C_PRIMARY));
             b.addView(top);
 
             TextView info = new TextView(requireContext());
@@ -150,7 +159,7 @@ public class BatchInvoicesFragment extends Fragment {
             tvTot.setTypeface(null, Typeface.BOLD);
             tvTot.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            TextView tvProf = UiKit.badge(requireContext(), "الربح: +" + UiKit.fmtMoney(inv.profit), Color.parseColor("#D1FAE5"), UiKit.C_EMERALD);
+            TextView tvProf = UiKit.badge(requireContext(), "الربح: " + UiKit.fmtMoney(inv.profit), Color.parseColor("#D1FAE5"), UiKit.C_EMERALD);
             fin.addView(tvTot);
             fin.addView(tvProf);
             b.addView(fin);
@@ -167,8 +176,16 @@ public class BatchInvoicesFragment extends Fragment {
             Button btnEta = UiKit.smallButton(requireContext(), inv.etaSubmitted ? "ETA ✓" : "🏛️ ETA", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
             btnEta.setOnClickListener(v -> {
                 if (!inv.etaSubmitted) {
+                    btnEta.setEnabled(false);
+                    btnEta.setText("⏳ ...");
                     FirestoreRepo.submitInvoiceToEta(inv, session.getCompanyId(), (ok, msg) -> {
-                        if (isAdded()) UiKit.toast(requireContext(), msg);
+                        if (isAdded() && getContext() != null) {
+                            if (!ok) {
+                                btnEta.setEnabled(true);
+                                btnEta.setText("🏛️ ETA");
+                            }
+                            UiKit.toast(getContext(), msg);
+                        }
                     });
                 }
             });
@@ -188,7 +205,9 @@ public class BatchInvoicesFragment extends Fragment {
     }
 
     private void openNewBatchDialog() {
-        if (clients.isEmpty() || products.isEmpty()) {
+        final List<Models.Client> snapClients = new ArrayList<>(clients);
+        final List<Models.Product> snapProducts = new ArrayList<>(products);
+        if (snapClients.isEmpty() || snapProducts.isEmpty()) {
             UiKit.toast(requireContext(), "⚠️ يرجى إضافة عملاء وأصناف أولاً");
             return;
         }
@@ -200,9 +219,11 @@ public class BatchInvoicesFragment extends Fragment {
         box.setPadding(p, p, p, p);
 
         List<String> clientNames = new ArrayList<>();
-        for (Models.Client c : clients) clientNames.add(c.name);
+        for (Models.Client c : snapClients) clientNames.add(c.name);
         List<String> prodLabels = new ArrayList<>();
-        for (Models.Product pr : products) prodLabels.add(pr.name + " (" + UiKit.fmtMoney(pr.sellPrice) + " | متاح: " + UiKit.fmtQty(pr.qty) + ")");
+        for (Models.Product pr : snapProducts) {
+            prodLabels.add(pr.name + " (" + UiKit.fmtMoney(pr.sellPrice) + " | متاح: " + UiKit.fmtQty(pr.qty) + ")");
+        }
 
         box.addView(UiKit.label(requireContext(), "المحل / العميل"));
         Spinner spClient = UiKit.spinner(requireContext(), clientNames);
@@ -231,21 +252,41 @@ public class BatchInvoicesFragment extends Fragment {
         Button btnAddCart = UiKit.button(requireContext(), "➕ إضافة الصنف للطلب", UiKit.C_EMERALD);
         btnAddCart.setOnClickListener(v -> {
             int idx = spProd.getSelectedItemPosition();
-            Models.Product pr = products.get(idx);
+            if (idx < 0 || idx >= snapProducts.size()) return;
+            Models.Product pr = snapProducts.get(idx);
             double q;
-            try { q = Double.parseDouble(etQty.getText().toString().trim()); } catch (Exception e) { q = 1; }
-            if (q <= 0 || q > pr.qty) {
-                UiKit.toast(requireContext(), "⚠️ الكمية أكبر من المتاح");
+            try { q = Double.parseDouble(etQty.getText().toString().trim()); } catch (Exception e) { q = 0; }
+            double alreadyInCart = 0;
+            for (Models.InvoiceItem existing : cart) {
+                if ((pr.docId != null && pr.docId.equals(existing.productDocId)) || pr.code.equals(existing.code)) {
+                    alreadyInCart += existing.qty;
+                }
+            }
+            if (q <= 0 || (alreadyInCart + q) > pr.qty) {
+                UiKit.toast(getContext(), "⚠️ الكمية غير صالحة أو تتجاوز المتاح بالمخزن (" + UiKit.fmtQty(Math.max(0, pr.qty - alreadyInCart)) + ")");
                 return;
             }
-            Models.InvoiceItem it = new Models.InvoiceItem();
-            it.code = pr.code;
-            it.prodName = pr.name;
-            it.qty = q;
-            it.unitPrice = pr.sellPrice;
-            it.buyPrice = pr.buyPrice;
-            it.subtotal = q * pr.sellPrice;
-            cart.add(it);
+            Models.InvoiceItem merged = null;
+            for (Models.InvoiceItem existing : cart) {
+                if ((pr.docId != null && pr.docId.equals(existing.productDocId)) || pr.code.equals(existing.code)) {
+                    merged = existing;
+                    break;
+                }
+            }
+            if (merged != null) {
+                merged.qty += q;
+                merged.subtotal = merged.qty * merged.unitPrice;
+            } else {
+                Models.InvoiceItem it = new Models.InvoiceItem();
+                it.code = pr.code;
+                it.productDocId = pr.docId == null ? "" : pr.docId;
+                it.prodName = pr.name;
+                it.qty = q;
+                it.unitPrice = pr.sellPrice;
+                it.buyPrice = pr.buyPrice;
+                it.subtotal = q * pr.sellPrice;
+                cart.add(it);
+            }
             StringBuilder sb = new StringBuilder();
             double sum = 0;
             for (Models.InvoiceItem ci : cart) {
@@ -262,7 +303,7 @@ public class BatchInvoicesFragment extends Fragment {
         etDisc.setText("0");
         box.addView(etDisc);
 
-        android.widget.ScrollView sv = new android.widget.ScrollView(requireContext());
+        ScrollView sv = new ScrollView(requireContext());
         sv.addView(box);
 
         new AlertDialog.Builder(requireContext())
@@ -270,46 +311,61 @@ public class BatchInvoicesFragment extends Fragment {
                 .setView(sv)
                 .setPositiveButton("اعتماد وحفظ الطلب", (d, w) -> {
                     if (cart.isEmpty()) {
-                        UiKit.toast(requireContext(), "⚠️ أضف صنفاً واحداً على الأقل");
+                        UiKit.toast(getContext(), "⚠️ أضف صنفاً واحداً على الأقل");
                         return;
                     }
-                    double disc;
-                    try { disc = Double.parseDouble(etDisc.getText().toString().trim()); } catch (Exception e) { disc = 0; }
-                    double subtotal = 0, profit = 0;
+                    int cIdx = spClient.getSelectedItemPosition();
+                    if (cIdx < 0 || cIdx >= snapClients.size()) return;
+                    Models.Client client = snapClients.get(cIdx);
+
+                    double rawDisc;
+                    try { rawDisc = Double.parseDouble(etDisc.getText().toString().trim()); } catch (Exception e) { rawDisc = 0; }
+                    double subtotal = 0, rawProfit = 0;
                     List<Map<String, Object>> itemsMaps = new ArrayList<>();
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
 
                     for (Models.InvoiceItem ci : cart) {
                         subtotal += ci.subtotal;
-                        profit += (ci.unitPrice - ci.buyPrice) * ci.qty;
+                        rawProfit += (ci.unitPrice - ci.buyPrice) * ci.qty;
                         Map<String, Object> im = new HashMap<>();
                         im.put("code", ci.code);
+                        im.put("productDocId", ci.productDocId == null ? "" : ci.productDocId);
                         im.put("prodName", ci.prodName);
                         im.put("qty", ci.qty);
                         im.put("unitPrice", ci.unitPrice);
+                        im.put("buyPrice", ci.buyPrice);
                         im.put("subtotal", ci.subtotal);
                         itemsMaps.add(im);
 
-                        for (Models.Product pr : products) {
-                            if (pr.code.equals(ci.code) && pr.docId != null) {
-                                Map<String, Object> pu = new HashMap<>();
-                                pu.put("qty", Math.max(0, pr.qty - ci.qty));
-                                db.collection("products").document(pr.docId).update(pu);
-                                break;
+                        String targetDocId = ci.productDocId;
+                        if (targetDocId == null || targetDocId.isEmpty()) {
+                            for (Models.Product pr : snapProducts) {
+                                if (pr.code.equals(ci.code) && pr.docId != null) {
+                                    targetDocId = pr.docId;
+                                    break;
+                                }
                             }
+                        }
+                        if (targetDocId != null && !targetDocId.isEmpty()) {
+                            Map<String, Object> pu = new HashMap<>();
+                            pu.put("qty", FieldValue.increment(-ci.qty));
+                            db.collection("products").document(targetDocId).update(pu);
                         }
                     }
 
+                    double disc = Math.max(0, Math.min(rawDisc, subtotal));
                     double grand = Math.max(0, subtotal - disc);
+                    double netProfit = rawProfit - disc;
                     String batchId = "CPT-" + (10000 + new Random().nextInt(90000));
-                    String clientName = clientNames.get(spClient.getSelectedItemPosition());
                     String payType = spPay.getSelectedItem().toString();
                     String today = UiKit.today();
+                    long nowTs = System.currentTimeMillis();
 
                     Map<String, Object> inv = new HashMap<>();
                     inv.put("id", batchId);
                     inv.put("companyId", session.getCompanyId());
-                    inv.put("client", clientName);
+                    inv.put("client", client.name);
+                    inv.put("clientId", client.docId == null ? "" : client.docId);
                     inv.put("isBatch", true);
                     inv.put("isCapiter", true);
                     inv.put("paymentType", payType);
@@ -319,37 +375,74 @@ public class BatchInvoicesFragment extends Fragment {
                     inv.put("subtotal", subtotal);
                     inv.put("discount", disc);
                     inv.put("total", grand);
-                    inv.put("profit", profit);
+                    inv.put("profit", netProfit);
                     inv.put("date", today);
+                    inv.put("createdAt", nowTs);
                     inv.put("etaSubmitted", false);
                     db.collection("invoices").add(inv);
 
                     Map<String, Object> tx = new HashMap<>();
                     tx.put("companyId", session.getCompanyId());
                     tx.put("id", "TX-" + (1000 + new Random().nextInt(9000)));
+                    tx.put("invoiceId", batchId);
                     tx.put("type", payType.contains("نقدي") ? "إيراد" : "آجل");
                     tx.put("amount", grand);
-                    tx.put("desc", "طلب شحنة كابيتر " + batchId + " (" + clientName + ")");
+                    tx.put("clientId", client.docId == null ? "" : client.docId);
+                    tx.put("clientName", client.name);
+                    tx.put("desc", "طلب شحنة كابيتر " + batchId + " (" + client.name + ")");
                     tx.put("date", today);
+                    tx.put("createdAt", nowTs);
                     db.collection("transactions").add(tx);
 
-                    UiKit.toast(requireContext(), "✓ تم حفظ طلب كابيتر " + batchId);
+                    UiKit.toast(getContext(), "✓ تم حفظ طلب كابيتر " + batchId);
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
     }
 
     private void changeStatusDialog(Models.Invoice inv) {
+        if (inv.docId == null) return;
         String[] arr = STATUS_LIST.toArray(new String[0]);
         new AlertDialog.Builder(requireContext())
                 .setTitle("تحديث حالة الشحنة " + inv.id)
                 .setItems(arr, (d, which) -> {
+                    String newStatus = arr[which];
+                    boolean wasCancelled = "ملغي".equals(inv.orderStatus);
+                    boolean nowCancelled = "ملغي".equals(newStatus);
+                    FirebaseFirestore db = FirebaseFirestore.getInstance();
                     Map<String, Object> upd = new HashMap<>();
-                    upd.put("orderStatus", arr[which]);
-                    FirebaseFirestore.getInstance().collection("invoices").document(inv.docId).update(upd);
-                    UiKit.toast(requireContext(), "✓ تم تغيير الحالة إلى: " + arr[which]);
+                    upd.put("orderStatus", newStatus);
+                    db.collection("invoices").document(inv.docId).update(upd);
+
+                    if (!wasCancelled && nowCancelled) {
+                        adjustBatchStock(db, inv, +1);
+                        FirestoreRepo.deleteLinkedTransactions(session.getCompanyId(), null, inv.id);
+                    } else if (wasCancelled && !nowCancelled) {
+                        adjustBatchStock(db, inv, -1);
+                    }
+                    UiKit.toast(getContext(), "✓ تم تغيير الحالة إلى: " + newStatus);
                 })
                 .show();
+    }
+
+    private void adjustBatchStock(FirebaseFirestore db, Models.Invoice inv, int sign) {
+        for (Models.InvoiceItem it : inv.items) {
+            if (it.qty <= 0) continue;
+            String targetDocId = it.productDocId;
+            if (targetDocId == null || targetDocId.isEmpty()) {
+                for (Models.Product pr : products) {
+                    if (pr.code.equals(it.code) && pr.docId != null) {
+                        targetDocId = pr.docId;
+                        break;
+                    }
+                }
+            }
+            if (targetDocId != null && !targetDocId.isEmpty()) {
+                Map<String, Object> pu = new HashMap<>();
+                pu.put("qty", FieldValue.increment(sign * it.qty));
+                db.collection("products").document(targetDocId).update(pu);
+            }
+        }
     }
 
     private void exportDriverWaybillPdf() {
@@ -368,21 +461,15 @@ public class BatchInvoicesFragment extends Fragment {
     private void deleteBatch(Models.Invoice inv) {
         new AlertDialog.Builder(requireContext())
                 .setTitle("حذف طلب الجملة " + inv.id)
-                .setMessage("سيتم استرجاع كميات الأصناف للمخزن وحذف الشحنة.")
+                .setMessage("سيتم استرجاع كميات الأصناف للمخزن وحذف الشحنة وحركتها من الخزنة.")
                 .setPositiveButton("حذف", (d, w) -> {
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
-                    for (Models.InvoiceItem it : inv.items) {
-                        for (Models.Product pr : products) {
-                            if (pr.code.equals(it.code) && pr.docId != null) {
-                                Map<String, Object> pu = new HashMap<>();
-                                pu.put("qty", pr.qty + it.qty);
-                                db.collection("products").document(pr.docId).update(pu);
-                                break;
-                            }
-                        }
+                    if (!"ملغي".equals(inv.orderStatus)) {
+                        adjustBatchStock(db, inv, +1);
                     }
                     if (inv.docId != null) db.collection("invoices").document(inv.docId).delete();
-                    UiKit.toast(requireContext(), "✓ تم حذف الشحنة واسترجاع المخزون");
+                    FirestoreRepo.deleteLinkedTransactions(session.getCompanyId(), null, inv.id);
+                    UiKit.toast(getContext(), "✓ تم حذف الشحنة واسترجاع المخزون");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();

@@ -92,6 +92,17 @@ public class UiKit {
         return new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
     }
 
+    public static String nowIso() {
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        sdf.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return sdf.format(new Date());
+    }
+
+    public static String sanitizeFileName(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "EIDCO-File";
+        return raw.trim().replaceAll("[\\\\/:*?\"<>|\\s]+", "_");
+    }
+
     public static void toast(Context ctx, String msg) {
         if (ctx != null && msg != null) {
             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
@@ -114,62 +125,82 @@ public class UiKit {
     }
 
     public static void copyText(Context ctx, String text) {
+        if (ctx == null) return;
         ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("EIDCO", text));
+            cm.setPrimaryClip(ClipData.newPlainText("EIDCO", text == null ? "" : text));
             toast(ctx, "✓ تم النسخ إلى الحافظة");
         }
     }
 
     public static void shareText(Context ctx, String title, String body) {
+        if (ctx == null) return;
         haptic(ctx);
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, title);
-        send.putExtra(Intent.EXTRA_TEXT, body);
-        ctx.startActivity(Intent.createChooser(send, title));
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, title == null ? "EIDCO" : title);
+            send.putExtra(Intent.EXTRA_TEXT, body == null ? "" : body);
+            ctx.startActivity(Intent.createChooser(send, title == null ? "مشاركة" : title));
+        } catch (Exception e) {
+            toast(ctx, "تعذر فتح تطبيق المشاركة على هذا الجهاز");
+        }
     }
 
     public static void saveToDownloads(Context ctx, String fileName, String mimeType, byte[] bytes) {
+        if (ctx == null || bytes == null) return;
         haptic(ctx);
+        String safeName = sanitizeFileName(fileName);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues cv = new ContentValues();
-                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
                 cv.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
                 cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                 Uri uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-                if (uri != null) {
-                    try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
-                        if (os != null) {
-                            os.write(bytes);
-                            os.flush();
-                        }
-                    }
+                if (uri == null) {
+                    toast(ctx, "❌ تعذر إنشاء الملف في مجلد التنزيلات");
+                    return;
                 }
+                try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
+                    if (os == null) {
+                        toast(ctx, "❌ تعذر فتح مجرى الكتابة للملف");
+                        return;
+                    }
+                    os.write(bytes);
+                    os.flush();
+                }
+                toast(ctx, "✓ تم الحفظ في التنزيلات: " + safeName);
             } else {
                 File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                File f = new File(dir, fileName);
+                if (dir == null || (!dir.exists() && !dir.mkdirs()) || !dir.canWrite()) {
+                    dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir == null) dir = ctx.getFilesDir();
+                }
+                if (!dir.exists()) dir.mkdirs();
+                File f = new File(dir, safeName);
                 try (FileOutputStream fos = new FileOutputStream(f)) {
                     fos.write(bytes);
                     fos.flush();
                 }
+                toast(ctx, "✓ تم حفظ الملف: " + f.getName());
             }
-            toast(ctx, "✓ تم الحفظ في التنزيلات: " + fileName);
         } catch (Exception e) {
             toast(ctx, "خطأ حفظ الملف: " + e.getMessage());
         }
     }
 
     public static void saveTextFile(Context ctx, String fileName, String content) {
-        saveToDownloads(ctx, fileName, "text/plain", content.getBytes(StandardCharsets.UTF_8));
+        saveToDownloads(ctx, fileName, "text/plain", (content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
     }
 
     public static void saveJsonFile(Context ctx, String fileName, String json) {
-        saveToDownloads(ctx, fileName, "application/json", json.getBytes(StandardCharsets.UTF_8));
+        saveToDownloads(ctx, fileName, "application/json", (json == null ? "{}" : json).getBytes(StandardCharsets.UTF_8));
     }
 
     public static Bitmap renderViewToBitmap(Context ctx, View view) {
+        boolean attached = view.isAttachedToWindow();
+        int origLeft = view.getLeft(), origTop = view.getTop(), origRight = view.getRight(), origBottom = view.getBottom();
         int width = view.getWidth();
         if (width <= 0) {
             width = dp(ctx, 360);
@@ -178,30 +209,43 @@ public class UiKit {
         int heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
         view.measure(widthSpec, heightSpec);
         int h = Math.max(view.getMeasuredHeight(), dp(ctx, 100));
+        int maxH = 8000;
+        float downScale = h > maxH ? ((float) maxH / (float) h) : 1f;
+        int bmpW = Math.max(1, Math.round(width * downScale));
+        int bmpH = Math.max(1, Math.round(h * downScale));
         view.layout(0, 0, width, h);
-        Bitmap bmp = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888);
+        Bitmap bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         c.drawColor(Color.WHITE);
+        if (downScale < 1f) c.scale(downScale, downScale);
         view.draw(c);
+        if (attached && origRight > origLeft && origBottom > origTop) {
+            view.layout(origLeft, origTop, origRight, origBottom);
+            view.requestLayout();
+        }
         return bmp;
     }
 
     public static void exportViewAsPng(Context ctx, View view, String fileName) {
+        Bitmap bmp = null;
         try {
-            Bitmap bmp = renderViewToBitmap(ctx, view);
+            bmp = renderViewToBitmap(ctx, view);
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             bmp.compress(Bitmap.CompressFormat.PNG, 95, baos);
-            bmp.recycle();
             saveToDownloads(ctx, fileName, "image/png", baos.toByteArray());
-        } catch (Exception e) {
+        } catch (Throwable e) {
             toast(ctx, "خطأ تصدير الصورة: " + e.getMessage());
+        } finally {
+            if (bmp != null && !bmp.isRecycled()) bmp.recycle();
         }
     }
 
     public static void exportViewAsPdf(Context ctx, View view, String fileName) {
         haptic(ctx);
+        Bitmap bmp = null;
+        PdfDocument doc = null;
         try {
-            Bitmap bmp = renderViewToBitmap(ctx, view);
+            bmp = renderViewToBitmap(ctx, view);
             int pageW = 595;
             int margin = 20;
             int usableW = pageW - margin * 2;
@@ -209,7 +253,7 @@ public class UiKit {
             int totalScaledH = (int) (bmp.getHeight() * scale);
             int pageH = Math.max(842, totalScaledH + margin * 2);
 
-            PdfDocument doc = new PdfDocument();
+            doc = new PdfDocument();
             PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(pageW, pageH, 1).create());
             Canvas canvas = page.getCanvas();
             canvas.drawColor(Color.WHITE);
@@ -219,14 +263,17 @@ public class UiKit {
             canvas.drawBitmap(bmp, 0, 0, null);
             canvas.restore();
             doc.finishPage(page);
-            bmp.recycle();
 
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             doc.writeTo(baos);
-            doc.close();
             saveToDownloads(ctx, fileName, "application/pdf", baos.toByteArray());
-        } catch (Exception e) {
+        } catch (Throwable e) {
             toast(ctx, "خطأ إنشاء PDF: " + e.getMessage());
+        } finally {
+            if (doc != null) {
+                try { doc.close(); } catch (Exception ignored) {}
+            }
+            if (bmp != null && !bmp.isRecycled()) bmp.recycle();
         }
     }
 
@@ -365,7 +412,7 @@ public class UiKit {
             tr.setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7));
             String pName = (inv.productName == null || inv.productName.isEmpty()) ? "مبيعات مباشرة" : inv.productName;
             double qty = inv.qty > 0 ? inv.qty : 1;
-            double unit = inv.unitPrice > 0 ? inv.unitPrice : inv.total;
+            double unit = inv.unitPrice > 0 ? inv.unitPrice : (inv.total / qty);
             tr.addView(tableCell(ctx, pName, 2.2f, true, C_TEXT, Gravity.RIGHT));
             tr.addView(tableCell(ctx, fmtQty(qty), 0.9f, false, C_TEXT, Gravity.CENTER));
             tr.addView(tableCell(ctx, fmtQty(unit), 1.2f, false, C_MUTED, Gravity.CENTER));
@@ -433,7 +480,9 @@ public class UiKit {
                     sb.append("• ").append(it.prodName).append(" × ").append(fmtQty(it.qty)).append(" = ").append(fmtMoney(it.subtotal)).append("\n");
                 }
             } else {
-                sb.append("📦 الصنف: ").append(inv.productName).append(" (الكمية: ").append(fmtQty(inv.qty)).append(")\n");
+                String pName = (inv.productName == null || inv.productName.isEmpty()) ? "مبيعات مباشرة" : inv.productName;
+                double q = inv.qty > 0 ? inv.qty : 1;
+                sb.append("📦 الصنف: ").append(pName).append(" (الكمية: ").append(fmtQty(q)).append(")\n");
             }
             sb.append("💰 *الإجمالي النهائي: ").append(fmtMoney(inv.total)).append("*");
             shareText(ctx, "فاتورة " + inv.id, sb.toString());
@@ -447,6 +496,9 @@ public class UiKit {
         ScrollView sv = new ScrollView(ctx);
         sv.addView(outer);
 
+        if (ctx instanceof android.app.Activity && (((android.app.Activity) ctx).isFinishing() || ((android.app.Activity) ctx).isDestroyed())) {
+            return;
+        }
         AlertDialog dlg = new AlertDialog.Builder(ctx)
                 .setView(sv)
                 .setNegativeButton("إغلاق", null)
@@ -469,7 +521,9 @@ public class UiKit {
         ScrollView sv = new ScrollView(ctx);
         sv.setBackgroundColor(C_BG);
         sv.setFillViewport(true);
+        sv.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         rootOut.setOrientation(LinearLayout.VERTICAL);
+        rootOut.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         int p = dp(ctx, 14);
         rootOut.setPadding(p, p, p, dp(ctx, 90));
         sv.addView(rootOut, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -791,7 +845,8 @@ public class UiKit {
 
             for (int i = 0; i < n; i++) {
                 float x = n > 1 ? padL + i * step : padL + cw / 2f;
-                float y = padT + ch - (float) ((values.get(i) / max) * ch);
+                double safeVal = Math.max(0, values.get(i));
+                float y = padT + ch - (float) ((safeVal / max) * ch);
                 if (i == 0) {
                     line.moveTo(x, y);
                     fill.moveTo(x, padT + ch);
@@ -811,12 +866,15 @@ public class UiKit {
             }
             for (int i = 0; i < n; i++) {
                 float x = n > 1 ? padL + i * step : padL + cw / 2f;
-                float y = padT + ch - (float) ((values.get(i) / max) * ch);
+                double safeVal = Math.max(0, values.get(i));
+                float y = padT + ch - (float) ((safeVal / max) * ch);
                 canvas.drawCircle(x, y, 7f, dotPaint);
                 if (i < labels.size()) {
                     String l = labels.get(i);
-                    if (l.length() > 8) l = l.substring(l.length() - 6);
-                    canvas.drawText(l, x, h - 8, textPaint);
+                    if (l != null) {
+                        if (l.length() > 8) l = l.substring(l.length() - 6);
+                        canvas.drawText(l, x, h - 8, textPaint);
+                    }
                 }
             }
         }

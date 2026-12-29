@@ -1,7 +1,6 @@
 package io.github.karamegy.twa.ui.fragments;
 
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -65,7 +64,9 @@ public class IntelligenceFragment extends Fragment {
             for (int j = 0; j < 2; j++) {
                 final String q = quick[i + j];
                 Button btn = UiKit.smallButton(requireContext(), "✨ " + q, Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
-                btn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (j == 0) lp.setMarginEnd(UiKit.dp(requireContext(), 6));
+                btn.setLayoutParams(lp);
                 btn.setOnClickListener(v -> { etQuestion.setText(q); runAdvisor(); });
                 r.addView(btn);
             }
@@ -86,8 +87,12 @@ public class IntelligenceFragment extends Fragment {
 
         Button btnExportAi = UiKit.smallButton(requireContext(), "⬇️ حفظ التوصية كملف", UiKit.C_EMERALD, Color.WHITE);
         btnExportAi.setOnClickListener(v -> {
-            String ans = tvAiAnswer.getText().toString();
-            if (!ans.isEmpty()) UiKit.saveTextFile(requireContext(), "EIDCO-Strategy-" + UiKit.today() + ".txt", ans);
+            String ans = tvAiAnswer.getText().toString().trim();
+            if (ans.isEmpty()) {
+                UiKit.toast(getContext(), "⚠️ ولّد الاستشارة أولاً قبل الحفظ");
+                return;
+            }
+            UiKit.saveTextFile(requireContext(), "EIDCO-Strategy-" + UiKit.today() + ".txt", ans);
         });
 
         b1.addView(etQuestion);
@@ -141,12 +146,19 @@ public class IntelligenceFragment extends Fragment {
 
     private void runAdvisor() {
         String q = etQuestion.getText().toString().trim();
-        if (q.isEmpty()) return;
+        if (q.isEmpty()) {
+            UiKit.toast(getContext(), "⚠️ اكتب سؤالك التجاري أو اختر مقترحاً سريعاً");
+            return;
+        }
         double sales = 0, profits = 0, inc = 0, exp = 0;
-        for (Models.Invoice i : invoices) { sales += i.total; profits += i.profit; }
+        for (Models.Invoice i : invoices) {
+            if (Models.isCancelledInvoice(i)) continue;
+            sales += i.total;
+            profits += i.profit;
+        }
         for (Models.TransactionItem t : transactions) {
-            if ("إيراد".equals(t.type)) inc += t.amount;
-            else if ("مصروف".equals(t.type)) exp += t.amount;
+            if (Models.isIncomeType(t.type)) inc += t.amount;
+            else if (Models.isExpenseType(t.type)) exp += t.amount;
         }
         StringBuilder sb = new StringBuilder();
         sb.append("مرحباً أ/ ").append(session.getAdminName()).append(" — تحليل بيانات (").append(session.getCompanyId()).append("):\n");
@@ -164,7 +176,7 @@ public class IntelligenceFragment extends Fragment {
         }
         tvAiAnswer.setVisibility(View.VISIBLE);
         tvAiAnswer.setText(sb.toString());
-        UiKit.haptic(requireContext());
+        UiKit.haptic(getContext());
     }
 
     private void showKnowledge(String title, String content) {
@@ -178,24 +190,31 @@ public class IntelligenceFragment extends Fragment {
 
     private void generateLearning() {
         String topic = etStudyTopic.getText().toString().trim();
-        if (topic.isEmpty()) return;
+        if (topic.isEmpty()) {
+            UiKit.toast(getContext(), "⚠️ أدخل موضوع التعلم أولاً");
+            return;
+        }
         String tool = spTool.getSelectedItem().toString();
+        String toolKey;
         String out;
         if (tool.contains("سقراطي")) {
+            toolKey = "socratic";
             out = "📚 تحليل سقراطي لـ (" + topic + "):\n1. ما الفكرة الجوهرية في " + topic + " عملياً؟\n2. كيف تؤثر مباشرة على كفاءة التشغيل والربحية؟\n3. اربط المفهوم بمثال من واقع شركتك.";
         } else if (tool.contains("اختبار")) {
+            toolKey = "quiz";
             out = "📝 سؤال تدريبي (" + topic + "):\nما الركيزة الأساسية لاستقرار المشاريع؟\nأ) الإدارة العشوائية\nب) التخطيط المالي والمخزني الدقيق (✓ الإجابة الصحيحة)\nج) تجاهل المديونيات";
         } else {
+            toolKey = "flashcards";
             out = "📇 بطاقات Flashcards (" + topic + "):\n• بطاقة 1: Business OS -> نظام يربط المخزن والفواتير والخزنة لحظياً.\n• بطاقة 2: كشف الحساب -> متابعة المديونيات لمنع تعثر السيولة.";
         }
         tvStudyOut.setText(out);
         Map<String, Object> log = new HashMap<>();
         log.put("companyId", session.getCompanyId());
         log.put("topic", topic);
-        log.put("toolType", tool);
-        log.put("timestamp", UiKit.today());
+        log.put("toolType", toolKey);
+        log.put("timestamp", UiKit.nowIso());
         FirebaseFirestore.getInstance().collection("learning_logs").add(log);
-        UiKit.toast(requireContext(), "✓ تم توليد المحتوى وحفظه بالسحابة");
+        UiKit.toast(getContext(), "✓ تم توليد المحتوى وحفظه بالسحابة");
     }
 
     @Override

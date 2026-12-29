@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
@@ -15,6 +16,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.google.android.material.card.MaterialCardView;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -34,14 +40,36 @@ public class RemoteActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowInsetsControllerCompat ctl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (ctl != null) {
+            ctl.setAppearanceLightStatusBars(false);
+            ctl.setAppearanceLightNavigationBars(false);
+        }
+
         session = new SessionManager(this);
+        if (!session.isLoggedIn()) {
+            finish();
+            return;
+        }
 
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(UiKit.C_DARK_BG);
+        sv.setFillViewport(true);
+        sv.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = UiKit.dp(this, 16);
-        root.setPadding(p, p, p, UiKit.dp(this, 30));
+        final int p = UiKit.dp(this, 16);
+        final int pb = UiKit.dp(this, 30);
+        root.setPadding(p, p, p, pb);
+
+        ViewCompat.setOnApplyWindowInsetsListener(sv, (v, insets) -> {
+            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            root.setPadding(p + sys.left, p + sys.top, p + sys.right, pb + Math.max(sys.bottom, ime.bottom));
+            return insets;
+        });
 
         MaterialCardView card = UiKit.card(this, UiKit.C_DARK_CARD, Color.parseColor("#1E293B"));
         LinearLayout b = UiKit.cardBody(this, card);
@@ -75,15 +103,15 @@ public class RemoteActivity extends AppCompatActivity {
         b.addView(tvConnBadge);
 
         // Main control row
-        LinearLayout ctl = UiKit.row(this);
-        ctl.addView(weightBtn("⏻ طاقة", UiKit.C_ROSE, () -> sendAction("power", null, null)));
-        ctl.addView(weightBtn("🔇 كتم", Color.parseColor("#334155"), () -> sendAction("mute", null, null)));
-        ctl.addView(weightBtn("🎙️ نطق", UiKit.C_PRIMARY, () -> sendAction("speech", null, null)));
-        b.addView(ctl);
+        LinearLayout ctlRow = UiKit.row(this);
+        ctlRow.addView(weightBtn("⏻ طاقة", UiKit.C_ROSE, () -> sendAction("power", null, null)));
+        ctlRow.addView(weightBtn("🔇 كتم", Color.parseColor("#334155"), () -> sendAction("mute", null, null)));
+        ctlRow.addView(weightBtn("🎙️ نطق", UiKit.C_PRIMARY, () -> sendAction("speech", null, null)));
+        b.addView(ctlRow);
 
         // D-Pad
         TextView dpLbl = new TextView(this);
-        dpLbl.setText("لوحة التصفح D-PAD (سحابي + واي فاي)");
+        dpLbl.setText("لوحة التصفح D-PAD (سحابي)");
         dpLbl.setTextColor(Color.parseColor("#94A3B8"));
         dpLbl.setTextSize(11f);
         dpLbl.setGravity(Gravity.CENTER);
@@ -129,7 +157,10 @@ public class RemoteActivity extends AppCompatActivity {
         Button btnSendTicker = UiKit.button(this, "📢 بث الخبر العاجل للشاشة", UiKit.C_AMBER);
         btnSendTicker.setOnClickListener(v -> {
             String msg = etTicker.getText().toString().trim();
-            if (msg.isEmpty()) return;
+            if (msg.isEmpty()) {
+                UiKit.toast(this, "أدخل نص الخبر العاجل أولاً");
+                return;
+            }
             sendAction("broadcast_ticker", null, msg);
             etTicker.setText("");
         });
@@ -139,6 +170,7 @@ public class RemoteActivity extends AppCompatActivity {
         root.addView(card);
         sv.addView(root);
         setContentView(sv);
+        ViewCompat.requestApplyInsets(sv);
     }
 
     private Button weightBtn(String text, int color, Runnable act) {
@@ -193,6 +225,11 @@ public class RemoteActivity extends AppCompatActivity {
         FirestoreRepo.ensureSignedIn(() -> FirebaseFirestore.getInstance()
                 .collection("tv_remote").document(session.getCompanyId())
                 .set(payload)
-                .addOnSuccessListener(v -> UiKit.toast(this, "✓ تم إرسال الأمر للشاشة")));
+                .addOnSuccessListener(v -> {
+                    if (!isFinishing() && !isDestroyed()) UiKit.toast(this, "✓ تم إرسال الأمر للشاشة");
+                })
+                .addOnFailureListener(e -> {
+                    if (!isFinishing() && !isDestroyed()) UiKit.toast(this, "تعذر إرسال الأمر: " + e.getMessage());
+                }));
     }
 }

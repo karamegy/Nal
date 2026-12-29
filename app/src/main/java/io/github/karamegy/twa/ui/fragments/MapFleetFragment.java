@@ -3,22 +3,29 @@ package io.github.karamegy.twa.ui.fragments;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
@@ -37,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
@@ -54,11 +62,32 @@ public class MapFleetFragment extends Fragment {
     private List<Models.Client> clients = new ArrayList<>();
 
     private WebView mapWebView;
+    private boolean mapReady = false;
     private TextView tvFleetCount, tvShipCount;
     private LinearLayout fleetBox, shipBox;
     private double lastLat = 29.9369, lastLng = 31.1869; // الجيزة / شبرامنت افتراضي حتى يلتقط GPS
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private ActivityResultLauncher<String[]> locPermLauncher;
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        locPermLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestMultiplePermissions(),
+                result -> {
+                    if (!isAdded() || getContext() == null) return;
+                    boolean fine = Boolean.TRUE.equals(result.get(Manifest.permission.ACCESS_FINE_LOCATION));
+                    boolean coarse = Boolean.TRUE.equals(result.get(Manifest.permission.ACCESS_COARSE_LOCATION));
+                    if (fine || coarse) {
+                        locateMe();
+                    } else {
+                        UiKit.toast(getContext(), "يلزم منح إذن الموقع GPS لتحديد موقعك على الخريطة");
+                    }
+                }
+        );
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -86,11 +115,48 @@ public class MapFleetFragment extends Fragment {
 
         // Embedded interactive Leaflet Map (No Paid Google Maps Key Required)
         MaterialCardView mapCard = UiKit.card(requireContext());
+        mapReady = false;
         mapWebView = new WebView(requireContext());
         mapWebView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(requireContext(), 320)));
         WebSettings ws = mapWebView.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+
+        mapWebView.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
+                if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+            } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return false;
+        });
+
+        mapWebView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                mapReady = true;
+                syncMarkersToMap();
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request != null && request.getUrl() != null && isAdded() && getContext() != null) {
+                    String scheme = request.getUrl().getScheme();
+                    if ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                        } catch (Exception ignored) {}
+                    }
+                    return true;
+                }
+                return true;
+            }
+        });
+
         mapWebView.loadDataWithBaseURL("https://unpkg.com/", buildLeafletHtml(), "text/html", "UTF-8", null);
         mapCard.addView(mapWebView);
         root.addView(mapCard);
@@ -133,64 +199,86 @@ public class MapFleetFragment extends Fragment {
     }
 
     private void locateMe() {
+        if (!isAdded() || getContext() == null) return;
         if (ActivityCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
                 && ActivityCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 301);
-            UiKit.toast(requireContext(), "يرجى منح إذن الموقع GPS");
+            locPermLauncher.launch(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            });
             return;
         }
         FusedLocationProviderClient client = LocationServices.getFusedLocationProviderClient(requireActivity());
-        client.getLastLocation().addOnSuccessListener(loc -> {
-            if (loc != null) {
-                lastLat = loc.getLatitude();
-                lastLng = loc.getLongitude();
-                evalJs("focusPoint(" + lastLat + "," + lastLng + ",'موقعي الحالي GPS')");
-                UiKit.toast(requireContext(), "✓ موقعك: " + String.format("%.4f, %.4f", lastLat, lastLng));
-            } else {
-                UiKit.toast(requireContext(), "تأكد من تفعيل GPS على الهاتف");
-            }
-        });
+        client.getLastLocation()
+                .addOnSuccessListener(loc -> {
+                    if (!isAdded() || getContext() == null) return;
+                    if (loc != null) {
+                        lastLat = loc.getLatitude();
+                        lastLng = loc.getLongitude();
+                        evalJs("focusPoint(" + lastLat + "," + lastLng + "," + JSONObject.quote("موقعي الحالي GPS") + ")");
+                        UiKit.toast(getContext(), "✓ موقعك: " + String.format(Locale.US, "%.4f, %.4f", lastLat, lastLng));
+                    } else {
+                        UiKit.toast(getContext(), "تأكد من تفعيل GPS على الهاتف وحاول مرة أخرى");
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    if (isAdded() && getContext() != null) {
+                        UiKit.toast(getContext(), "تعذر تحديد الموقع: " + e.getMessage());
+                    }
+                });
     }
 
     private void renderListsAndMap() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         tvFleetCount.setText(fleet.size() + " مركبة");
         tvShipCount.setText(shipments.size() + " شحنة");
 
         fleetBox.removeAllViews();
+        if (fleet.isEmpty()) {
+            fleetBox.addView(UiKit.label(requireContext(), "لا توجد مركبات مسجلة بالأسطول حالياً."));
+        }
         for (Models.VehicleItem v : fleet) {
             LinearLayout r = UiKit.row(requireContext());
             TextView tv = new TextView(requireContext());
             tv.setText("🚛 " + v.name + " [" + v.plate + "]\n📍 " + v.lat + ", " + v.lng + " | " + v.speed + " كم/س");
+            tv.setTextColor(UiKit.C_TEXT);
             tv.setTextSize(12f);
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             Button bFocus = UiKit.smallButton(requireContext(), "🎯", Color.parseColor("#D1FAE5"), UiKit.C_EMERALD);
-            bFocus.setOnClickListener(x -> evalJs("focusPoint(" + v.lat + "," + v.lng + ",'" + v.name.replace("'", "") + "')"));
+            bFocus.setOnClickListener(x -> evalJs("focusPoint(" + v.lat + "," + v.lng + "," + JSONObject.quote(v.name) + ")"));
+            Button bEdit = UiKit.smallButton(requireContext(), "✏️", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
+            bEdit.setOnClickListener(x -> openVehicleDialog(v));
             Button bDel = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
-            bDel.setOnClickListener(x -> FirebaseFirestore.getInstance().collection("fleet_locations").document(v.docId).delete());
+            bDel.setOnClickListener(x -> confirmDeleteVehicle(v));
             r.addView(tv);
             r.addView(bFocus);
+            r.addView(bEdit);
             r.addView(bDel);
             fleetBox.addView(r);
             fleetBox.addView(UiKit.divider(requireContext()));
         }
 
         shipBox.removeAllViews();
+        if (shipments.isEmpty()) {
+            shipBox.addView(UiKit.label(requireContext(), "لا توجد شحنات مسجلة حالياً."));
+        }
         for (Models.ShipmentItem s : shipments) {
             LinearLayout r = UiKit.row(requireContext());
             TextView tv = new TextView(requireContext());
             tv.setText("📦 " + s.code + " • " + s.receiver + "\nالحالة: " + s.status + " | " + s.lat + ", " + s.lng);
+            tv.setTextColor(UiKit.C_TEXT);
             tv.setTextSize(12f);
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             Button bTog = UiKit.smallButton(requireContext(), "🔄", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
             bTog.setOnClickListener(x -> {
+                if (s.docId == null) return;
                 String next = "تم التسليم".equals(s.status) ? "قيد التوصيل" : "تم التسليم";
                 Map<String, Object> upd = new HashMap<>();
                 upd.put("status", next);
                 FirebaseFirestore.getInstance().collection("shipments").document(s.docId).update(upd);
             });
             Button bDel = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
-            bDel.setOnClickListener(x -> FirebaseFirestore.getInstance().collection("shipments").document(s.docId).delete());
+            bDel.setOnClickListener(x -> confirmDeleteShipment(s));
             r.addView(tv);
             r.addView(bTog);
             r.addView(bDel);
@@ -200,11 +288,38 @@ public class MapFleetFragment extends Fragment {
         syncMarkersToMap();
     }
 
+    private void confirmDeleteVehicle(Models.VehicleItem v) {
+        if (!isAdded() || v.docId == null) return;
+        new AlertDialog.Builder(requireContext())
+                .setTitle("حذف المركبة")
+                .setMessage("هل تريد إزالة المركبة (" + v.name + ") من الأسطول؟")
+                .setPositiveButton("حذف", (d, w) -> {
+                    FirebaseFirestore.getInstance().collection("fleet_locations").document(v.docId).delete();
+                    UiKit.toast(getContext(), "✓ تم حذف المركبة");
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    private void confirmDeleteShipment(Models.ShipmentItem s) {
+        if (!isAdded() || s.docId == null) return;
+        new AlertDialog.Builder(requireContext())
+                .setTitle("حذف الشحنة")
+                .setMessage("هل تريد حذف الشحنة (" + s.code + " - " + s.receiver + ")؟")
+                .setPositiveButton("حذف", (d, w) -> {
+                    FirebaseFirestore.getInstance().collection("shipments").document(s.docId).delete();
+                    UiKit.toast(getContext(), "✓ تم حذف الشحنة");
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
     private void syncMarkersToMap() {
+        if (!isAdded() || !mapReady || mapWebView == null) return;
         try {
             JSONArray arr = new JSONArray();
             for (Models.VehicleItem v : fleet) {
-                if (v.lat != 0 && v.lng != 0) {
+                if (isValidCoord(v.lat, v.lng)) {
                     JSONObject o = new JSONObject();
                     o.put("lat", v.lat); o.put("lng", v.lng);
                     o.put("title", "🚛 " + v.name + " (" + v.plate + ")");
@@ -213,7 +328,7 @@ public class MapFleetFragment extends Fragment {
                 }
             }
             for (Models.ShipmentItem s : shipments) {
-                if (s.lat != 0 && s.lng != 0) {
+                if (isValidCoord(s.lat, s.lng)) {
                     JSONObject o = new JSONObject();
                     o.put("lat", s.lat); o.put("lng", s.lng);
                     o.put("title", "📦 " + s.code + " - " + s.receiver + " (" + s.status + ")");
@@ -222,7 +337,7 @@ public class MapFleetFragment extends Fragment {
                 }
             }
             for (Models.Client c : clients) {
-                if (c.lat != 0 && c.lng != 0) {
+                if (isValidCoord(c.lat, c.lng)) {
                     JSONObject o = new JSONObject();
                     o.put("lat", c.lat); o.put("lng", c.lng);
                     o.put("title", "🏢 " + c.name);
@@ -232,6 +347,10 @@ public class MapFleetFragment extends Fragment {
             }
             evalJs("setMarkers(" + arr.toString() + ")");
         } catch (Exception ignored) {}
+    }
+
+    private boolean isValidCoord(double lat, double lng) {
+        return !(lat == 0 && lng == 0) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
     }
 
     private void openVehicleDialog(@Nullable Models.VehicleItem edit) {
@@ -244,24 +363,46 @@ public class MapFleetFragment extends Fragment {
         EditText etPlate = UiKit.input(requireContext(), "رقم اللوحة");
         EditText etLat = UiKit.input(requireContext(), "خط العرض Lat", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
         EditText etLng = UiKit.input(requireContext(), "خط الطول Lng", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
-        etLat.setText(String.valueOf(lastLat));
-        etLng.setText(String.valueOf(lastLng));
+        if (edit != null) {
+            etName.setText(edit.name);
+            etPlate.setText(edit.plate);
+            etLat.setText(String.valueOf(edit.lat));
+            etLng.setText(String.valueOf(edit.lng));
+        } else {
+            etLat.setText(String.valueOf(lastLat));
+            etLng.setText(String.valueOf(lastLng));
+        }
         box.addView(etName); box.addView(etPlate); box.addView(etLat); box.addView(etLng);
 
+        ScrollView sv = new ScrollView(requireContext());
+        sv.addView(box);
+
         new AlertDialog.Builder(requireContext())
-                .setTitle("إضافة مركبة للأسطول GPS")
-                .setView(box)
+                .setTitle(edit == null ? "إضافة مركبة للأسطول GPS" : "تعديل بيانات المركبة")
+                .setView(sv)
                 .setPositiveButton("حفظ سحابياً", (d, w) -> {
+                    String name = etName.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        UiKit.toast(getContext(), "⚠️ أدخل اسم المركبة أو السائق");
+                        return;
+                    }
+                    double lat = parseCoord(etLat.getText().toString(), lastLat, -90, 90);
+                    double lng = parseCoord(etLng.getText().toString(), lastLng, -180, 180);
+
                     Map<String, Object> m = new HashMap<>();
                     m.put("companyId", session.getCompanyId());
-                    m.put("name", etName.getText().toString().trim());
+                    m.put("name", name);
                     m.put("plate", etPlate.getText().toString().trim());
-                    try { m.put("lat", Double.parseDouble(etLat.getText().toString().trim())); } catch (Exception e) { m.put("lat", lastLat); }
-                    try { m.put("lng", Double.parseDouble(etLng.getText().toString().trim())); } catch (Exception e) { m.put("lng", lastLng); }
-                    m.put("speed", 25);
-                    m.put("updatedAt", UiKit.today());
-                    FirebaseFirestore.getInstance().collection("fleet_locations").add(m);
-                    UiKit.toast(requireContext(), "✓ تم حفظ المركبة");
+                    m.put("lat", lat);
+                    m.put("lng", lng);
+                    m.put("speed", edit != null ? edit.speed : 25);
+                    m.put("updatedAt", UiKit.nowIso());
+                    if (edit != null && edit.docId != null) {
+                        FirebaseFirestore.getInstance().collection("fleet_locations").document(edit.docId).update(m);
+                    } else {
+                        FirebaseFirestore.getInstance().collection("fleet_locations").add(m);
+                    }
+                    UiKit.toast(getContext(), "✓ تم حفظ بيانات المركبة");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -283,27 +424,52 @@ public class MapFleetFragment extends Fragment {
         etLng.setText(String.valueOf(lastLng));
         box.addView(etCode); box.addView(etRec); box.addView(spStatus); box.addView(etLat); box.addView(etLng);
 
+        ScrollView sv = new ScrollView(requireContext());
+        sv.addView(box);
+
         new AlertDialog.Builder(requireContext())
                 .setTitle("إضافة شحنة جديدة")
-                .setView(box)
+                .setView(sv)
                 .setPositiveButton("حفظ الشحنة", (d, w) -> {
+                    String rec = etRec.getText().toString().trim();
+                    if (rec.isEmpty()) {
+                        UiKit.toast(getContext(), "⚠️ أدخل اسم المستلم أو الجهة");
+                        return;
+                    }
+                    String code = etCode.getText().toString().trim();
+                    if (code.isEmpty()) code = "SHP-" + (1000 + new Random().nextInt(9000));
+                    double lat = parseCoord(etLat.getText().toString(), lastLat, -90, 90);
+                    double lng = parseCoord(etLng.getText().toString(), lastLng, -180, 180);
+
                     Map<String, Object> m = new HashMap<>();
                     m.put("companyId", session.getCompanyId());
-                    m.put("code", etCode.getText().toString().trim());
-                    m.put("receiver", etRec.getText().toString().trim());
+                    m.put("code", code);
+                    m.put("receiver", rec);
                     m.put("status", spStatus.getSelectedItem().toString());
-                    try { m.put("lat", Double.parseDouble(etLat.getText().toString().trim())); } catch (Exception e) { m.put("lat", lastLat); }
-                    try { m.put("lng", Double.parseDouble(etLng.getText().toString().trim())); } catch (Exception e) { m.put("lng", lastLng); }
-                    m.put("createdAt", UiKit.today());
+                    m.put("lat", lat);
+                    m.put("lng", lng);
+                    m.put("createdAt", UiKit.nowIso());
                     FirebaseFirestore.getInstance().collection("shipments").add(m);
-                    UiKit.toast(requireContext(), "✓ تم إضافة الشحنة للخريطة");
+                    UiKit.toast(getContext(), "✓ تم إضافة الشحنة للخريطة");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
     }
 
+    private double parseCoord(String raw, double fallback, double min, double max) {
+        try {
+            double v = Double.parseDouble(raw.trim());
+            if (!Double.isNaN(v) && !Double.isInfinite(v) && v >= min && v <= max) return v;
+        } catch (Exception ignored) {}
+        return fallback;
+    }
+
     private void evalJs(String js) {
-        if (mapWebView != null) mapWebView.evaluateJavascript(js, null);
+        if (mapWebView != null && mapReady) {
+            try {
+                mapWebView.evaluateJavascript(js, null);
+            } catch (Throwable ignored) {}
+        }
     }
 
     private String buildLeafletHtml() {
@@ -311,15 +477,16 @@ public class MapFleetFragment extends Fragment {
                 + "<link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'/>"
                 + "<script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'></script>"
                 + "<style>html,body,#m{margin:0;padding:0;width:100%;height:100%;}</style></head><body><div id='m'></div><script>"
+                + "function esc(s){return String(s||'').replace(/[&<>\"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'})[c];});}"
                 + "var map=L.map('m').setView([29.9369,31.1869],10);"
                 + "var st=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);"
                 + "var sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19});"
                 + "var layerGrp=L.layerGroup().addTo(map);"
                 + "function switchLayer(t){map.removeLayer(st);map.removeLayer(sat);if(t==='satellite')sat.addTo(map);else st.addTo(map);}"
                 + "function setMarkers(arr){layerGrp.clearLayers();var b=[];arr.forEach(function(p){"
-                + "L.circleMarker([p.lat,p.lng],{radius:9,fillColor:p.color,color:'#fff',weight:2,fillOpacity:0.9}).bindPopup(p.title).addTo(layerGrp);b.push([p.lat,p.lng]);});"
+                + "L.circleMarker([p.lat,p.lng],{radius:9,fillColor:p.color,color:'#fff',weight:2,fillOpacity:0.9}).bindPopup(esc(p.title)).addTo(layerGrp);b.push([p.lat,p.lng]);});"
                 + "if(b.length)map.fitBounds(b,{padding:[30,30],maxZoom:14});}"
-                + "function focusPoint(lat,lng,lbl){map.setView([lat,lng],15);L.popup().setLatLng([lat,lng]).setContent('<b>'+lbl+'</b>').openOn(map);}"
+                + "function focusPoint(lat,lng,lbl){map.setView([lat,lng],15);L.popup().setLatLng([lat,lng]).setContent('<b>'+esc(lbl)+'</b>').openOn(map);}"
                 + "</script></body></html>";
     }
 
@@ -328,5 +495,17 @@ public class MapFleetFragment extends Fragment {
         super.onDestroyView();
         for (ListenerRegistration r : regs) r.remove();
         regs.clear();
+        mapReady = false;
+        if (mapWebView != null) {
+            try {
+                if (mapWebView.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) mapWebView.getParent()).removeView(mapWebView);
+                }
+                mapWebView.stopLoading();
+                mapWebView.loadUrl("about:blank");
+                mapWebView.destroy();
+            } catch (Throwable ignored) {}
+            mapWebView = null;
+        }
     }
 }

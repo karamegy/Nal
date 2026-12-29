@@ -5,6 +5,9 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,41 +28,58 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build Signed Release APK & AAB
+        shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "Building Signed Release APK & AAB..."
-            echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > app/signing.keystore
+          set -euo pipefail
+          B64_KEY="${KEYSTORE_BASE64:-${SIGNING_KEY_BASE64:-}}"
+          BUILD_MODE="Debug"
+
+          if [ -n "$B64_KEY" ] && [ -n "${KEYSTORE_PASSWORD:-}" ] && [ -n "${KEY_ALIAS:-}" ] && [ -n "${KEY_PASSWORD:-}" ]; then
+            echo "Building Signed Release APK & AAB (v8.0.0.5 / code 41)..."
+            echo "$B64_KEY" | tr -d '\n\r ' | base64 -d > app/signing.keystore
+            chmod 600 app/signing.keystore
             gradle assembleRelease bundleRelease --no-daemon --no-parallel \
-              -Pandroid.injected.signing.store.file=$(pwd)/app/signing.keystore \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/signing.keystore" \
               -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
+            AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
+            BUILD_MODE="Release"
           else
-            echo "Building Debug APK & AAB..."
+            echo "WARNING: Signing secrets missing; building Debug APK & AAB..."
             gradle assembleDebug bundleDebug --no-daemon --no-parallel
+            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+            AAB_SRC="app/build/outputs/bundle/debug/app-debug.aab"
           fi
 
-          FIRST_APK=$(find app/build/outputs -type f -name "*.apk" | head -n 1)
-          FIRST_AAB=$(find app/build/outputs -type f -name "*.aab" | head -n 1)
-          if [ -n "$FIRST_APK" ]; then cp "$FIRST_APK" ./EIDCO-OS-app.apk; fi
-          if [ -n "$FIRST_AAB" ]; then cp "$FIRST_AAB" ./EIDCO-OS-app.aab; fi
+          test -f "$APK_SRC" || { echo "ERROR: APK not found at $APK_SRC"; exit 1; }
+          test -f "$AAB_SRC" || { echo "ERROR: AAB not found at $AAB_SRC"; exit 1; }
+
+          cp "$APK_SRC" ./EIDCO-OS-app.apk
+          cp "$AAB_SRC" ./EIDCO-OS-app.aab
+          echo "BUILD_MODE=$BUILD_MODE" >> "$GITHUB_ENV"
+          ls -lh ./EIDCO-OS-app.apk ./EIDCO-OS-app.aab
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EIDCO-OS-APK-Release
+          name: EIDCO-OS-APK-${{ env.BUILD_MODE }}
           path: EIDCO-OS-app.apk
+          if-no-files-found: error
 
       - name: Upload AAB Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EIDCO-OS-AAB-Release
+          name: EIDCO-OS-AAB-${{ env.BUILD_MODE }}
           path: EIDCO-OS-app.aab
+          if-no-files-found: error
 
       - name: Clean Up Signing Key
         if: always()

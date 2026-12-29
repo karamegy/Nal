@@ -11,6 +11,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -25,9 +26,11 @@ import com.google.firebase.firestore.ListenerRegistration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 import io.github.karamegy.twa.core.SessionManager;
 import io.github.karamegy.twa.core.UiKit;
@@ -38,6 +41,12 @@ public class AccountsTreeFragment extends Fragment {
 
     private static final List<String> CATEGORIES = Arrays.asList(
             "الأصول الثابتة", "الأصول المتداولة", "حسابات العملاء والشركات",
+            "المصروفات العمومية والادارية", "المصروفات البيعية", "مصروفات صناعية (تشغيلية)",
+            "الارصدة الدائنة", "الارصدة المدينة", "المخازن", "مبيعات"
+    );
+
+    private static final List<String> ADDABLE_CATEGORIES = Arrays.asList(
+            "الأصول الثابتة", "الأصول المتداولة",
             "المصروفات العمومية والادارية", "المصروفات البيعية", "مصروفات صناعية (تشغيلية)",
             "الارصدة الدائنة", "الارصدة المدينة", "المخازن", "مبيعات"
     );
@@ -56,7 +65,7 @@ public class AccountsTreeFragment extends Fragment {
         View page = UiKit.pageScroll(requireContext(), root);
 
         LinearLayout topRow = UiKit.row(requireContext());
-        Button btnAdd = UiKit.button(requireContext(), "➕ إضافة حساب جديد للشجرة", UiKit.C_PRIMARY);
+        Button btnAdd = UiKit.button(requireContext(), "➕ إضافة حساب للشجرة", UiKit.C_PRIMARY);
         btnAdd.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         btnAdd.setOnClickListener(v -> openAddNodeDialog());
 
@@ -78,7 +87,7 @@ public class AccountsTreeFragment extends Fragment {
     }
 
     private void renderFolders() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         foldersBox.removeAllViews();
         for (String cat : CATEGORIES) {
             boolean isClients = "حسابات العملاء والشركات".equals(cat);
@@ -114,7 +123,8 @@ public class AccountsTreeFragment extends Fragment {
         if ("حسابات العملاء والشركات".equals(cat)) {
             for (Models.Client cl : clients) {
                 TextView tv = new TextView(requireContext());
-                tv.setText("• " + cl.name + " | 📞 " + cl.phone + " | " + cl.address);
+                tv.setText("• " + cl.name + " | 📞 " + (cl.phone.isEmpty() ? "---" : cl.phone) + " | " + cl.address);
+                tv.setTextColor(UiKit.C_TEXT);
                 tv.setPadding(0, UiKit.dp(requireContext(), 6), 0, UiKit.dp(requireContext(), 6));
                 box.addView(tv);
                 box.addView(UiKit.divider(requireContext()));
@@ -126,26 +136,38 @@ public class AccountsTreeFragment extends Fragment {
                 if (!cat.equals(n.category)) continue;
                 c++;
                 LinearLayout row = UiKit.row(requireContext());
+                View div = UiKit.divider(requireContext());
                 TextView tv = new TextView(requireContext());
                 tv.setText("[" + n.code + "] " + n.title + "\nالمبلغ: " + UiKit.fmtMoney(n.amount)
                         + (n.clientName.isEmpty() ? "" : " | العميل: " + n.clientName)
                         + (n.notes.isEmpty() ? "" : "\n" + n.notes));
+                tv.setTextColor(UiKit.C_TEXT);
                 tv.setTextSize(12f);
                 tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 Button del = UiKit.smallButton(requireContext(), "🗑️", Color.parseColor("#FFE4E6"), UiKit.C_ROSE);
                 del.setOnClickListener(v -> {
-                    FirebaseFirestore.getInstance().collection("accounts_tree").document(n.docId).delete();
-                    UiKit.toast(requireContext(), "✓ تم حذف الحساب");
+                    if (n.docId == null) return;
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("حذف الحساب")
+                            .setMessage("هل تريد حذف الحساب (" + n.title + ")؟")
+                            .setPositiveButton("حذف", (dd, ww) -> {
+                                FirebaseFirestore.getInstance().collection("accounts_tree").document(n.docId).delete();
+                                box.removeView(row);
+                                box.removeView(div);
+                                UiKit.toast(getContext(), "✓ تم حذف الحساب");
+                            })
+                            .setNegativeButton("إلغاء", null)
+                            .show();
                 });
                 row.addView(tv);
                 row.addView(del);
                 box.addView(row);
-                box.addView(UiKit.divider(requireContext()));
+                box.addView(div);
             }
             if (c == 0) box.addView(UiKit.label(requireContext(), "لا توجد حسابات داخل هذا المجلد حالياً."));
         }
 
-        android.widget.ScrollView sv = new android.widget.ScrollView(requireContext());
+        ScrollView sv = new ScrollView(requireContext());
         sv.addView(box);
         new AlertDialog.Builder(requireContext())
                 .setTitle("مجلد: " + cat)
@@ -160,7 +182,7 @@ public class AccountsTreeFragment extends Fragment {
         int p = UiKit.dp(requireContext(), 16);
         box.setPadding(p, p, p, p);
 
-        Spinner spCat = UiKit.spinner(requireContext(), CATEGORIES);
+        Spinner spCat = UiKit.spinner(requireContext(), ADDABLE_CATEGORIES);
         EditText etTitle = UiKit.input(requireContext(), "اسم الحساب أو البيان");
         EditText etCode = UiKit.input(requireContext(), "الكود المحاسبي (مثال 100101)");
         EditText etAmt = UiKit.input(requireContext(), "المبلغ (ج.م)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -172,12 +194,18 @@ public class AccountsTreeFragment extends Fragment {
         box.addView(etAmt);
         box.addView(etNotes);
 
+        ScrollView sv = new ScrollView(requireContext());
+        sv.addView(box);
+
         new AlertDialog.Builder(requireContext())
                 .setTitle("إضافة حساب جديد للشجرة")
-                .setView(box)
+                .setView(sv)
                 .setPositiveButton("حفظ سحابياً", (d, w) -> {
                     String title = etTitle.getText().toString().trim();
-                    if (title.isEmpty()) return;
+                    if (title.isEmpty()) {
+                        UiKit.toast(getContext(), "⚠️ أدخل اسم الحساب أو البيان");
+                        return;
+                    }
                     double amt;
                     try { amt = Double.parseDouble(etAmt.getText().toString().trim()); } catch (Exception e) { amt = 0; }
                     String code = etCode.getText().toString().trim();
@@ -193,7 +221,7 @@ public class AccountsTreeFragment extends Fragment {
                     m.put("date", UiKit.today());
                     m.put("admin", session.getAdminName());
                     FirebaseFirestore.getInstance().collection("accounts_tree").add(m);
-                    UiKit.toast(requireContext(), "✓ تم حفظ الحساب في الشجرة");
+                    UiKit.toast(getContext(), "✓ تم حفظ الحساب في الشجرة");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
@@ -211,8 +239,14 @@ public class AccountsTreeFragment extends Fragment {
                 {"المخازن", "مخزن خامات وبضاعة", "6001"},
                 {"مبيعات", "مبيعات عامة وإيرادات", "7001"}
         };
+        Set<String> existingCodes = new HashSet<>();
+        for (Models.AccountTreeNode n : nodes) {
+            if (n.code != null) existingCodes.add(n.code.trim());
+        }
         FirebaseFirestore db = FirebaseFirestore.getInstance();
+        int added = 0;
         for (String[] row : defs) {
+            if (existingCodes.contains(row[2])) continue;
             Map<String, Object> m = new HashMap<>();
             m.put("companyId", session.getCompanyId());
             m.put("category", row[0]);
@@ -222,8 +256,11 @@ public class AccountsTreeFragment extends Fragment {
             m.put("date", UiKit.today());
             m.put("admin", session.getAdminName());
             db.collection("accounts_tree").add(m);
+            added++;
         }
-        UiKit.toast(requireContext(), "✓ تم استيراد شجرة الحسابات الافتراضية");
+        UiKit.toast(getContext(), added > 0
+                ? "✓ تم استيراد " + added + " حساب افتراضي بنجاح"
+                : "✓ شجرة الحسابات الافتراضية موجودة بالفعل");
     }
 
     @Override

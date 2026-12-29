@@ -15,6 +15,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -23,12 +24,14 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
 import com.google.android.material.card.MaterialCardView;
+import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
@@ -93,15 +96,17 @@ public class InvoicesFragment extends Fragment {
     }
 
     private void renderList() {
-        if (!isAdded()) return;
+        if (!isAdded() || getContext() == null) return;
         List<Models.Invoice> singles = new ArrayList<>();
         double totalSales = 0, totalProfit = 0;
         int etaSent = 0;
         for (Models.Invoice i : allInvoices) {
             if (!i.isBatch) {
                 singles.add(i);
-                totalSales += i.total;
-                totalProfit += i.profit;
+                if (!Models.isCancelledInvoice(i)) {
+                    totalSales += i.total;
+                    totalProfit += i.profit;
+                }
                 if (i.etaSubmitted) etaSent++;
             }
         }
@@ -111,17 +116,19 @@ public class InvoicesFragment extends Fragment {
         tvEta.setText(etaSent + " / " + singles.size());
 
         listBox.removeAllViews();
-        String q = etSearch.getText().toString().trim().toLowerCase();
+        String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
         int shown = 0;
         for (int idx = singles.size() - 1; idx >= 0; idx--) {
             Models.Invoice inv = singles.get(idx);
-            if (!q.isEmpty() && !inv.id.toLowerCase().contains(q) && !inv.client.toLowerCase().contains(q) && !inv.productName.toLowerCase().contains(q))
+            if (!q.isEmpty() && !inv.id.toLowerCase(Locale.ROOT).contains(q)
+                    && !inv.client.toLowerCase(Locale.ROOT).contains(q)
+                    && !inv.productName.toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
+            }
             shown++;
             MaterialCardView c = UiKit.card(requireContext());
             LinearLayout b = UiKit.cardBody(requireContext(), c);
 
-            // Header row: Invoice ID + Client + ETA badge
             LinearLayout top = UiKit.row(requireContext());
             TextView tvId = new TextView(requireContext());
             tvId.setText(inv.id + "  •  " + inv.client);
@@ -136,7 +143,6 @@ public class InvoicesFragment extends Fragment {
                     inv.etaSubmitted ? UiKit.C_EMERALD : Color.parseColor("#B45309")));
             b.addView(top);
 
-            // Item & Date row
             LinearLayout mid = UiKit.row(requireContext());
             TextView tvItem = new TextView(requireContext());
             tvItem.setText("📦 " + inv.productName + "  ×  " + UiKit.fmtQty(inv.qty));
@@ -151,7 +157,6 @@ public class InvoicesFragment extends Fragment {
             mid.addView(tvDate);
             b.addView(mid);
 
-            // Financial strip
             LinearLayout fin = new LinearLayout(requireContext());
             fin.setOrientation(LinearLayout.HORIZONTAL);
             fin.setGravity(Gravity.CENTER_VERTICAL);
@@ -173,7 +178,6 @@ public class InvoicesFragment extends Fragment {
             fin.addView(tvProf);
             b.addView(fin);
 
-            // Clean Action Buttons
             LinearLayout acts = UiKit.row(requireContext());
             acts.setPadding(0, UiKit.dp(requireContext(), 8), 0, 0);
 
@@ -183,7 +187,7 @@ public class InvoicesFragment extends Fragment {
 
             if (!inv.etaSubmitted) {
                 Button btnEta = UiKit.smallButton(requireContext(), "🏛️ ETA", Color.parseColor("#EEF2FF"), UiKit.C_PRIMARY);
-                btnEta.setOnClickListener(v -> sendEta(inv));
+                btnEta.setOnClickListener(v -> sendEta(inv, btnEta));
                 acts.addView(btnEta);
             }
 
@@ -208,7 +212,9 @@ public class InvoicesFragment extends Fragment {
     }
 
     private void openNewInvoiceDialog() {
-        if (clients.isEmpty() || products.isEmpty()) {
+        final List<Models.Client> snapClients = new ArrayList<>(clients);
+        final List<Models.Product> snapProducts = new ArrayList<>(products);
+        if (snapClients.isEmpty() || snapProducts.isEmpty()) {
             UiKit.toast(requireContext(), "⚠️ أضف عملاء وأصناف في المخزن أولاً");
             return;
         }
@@ -218,9 +224,11 @@ public class InvoicesFragment extends Fragment {
         box.setPadding(p, p, p, p);
 
         List<String> clientNames = new ArrayList<>();
-        for (Models.Client c : clients) clientNames.add(c.name);
+        for (Models.Client c : snapClients) clientNames.add(c.name);
         List<String> prodLabels = new ArrayList<>();
-        for (Models.Product pr : products) prodLabels.add(pr.name + " (متاح: " + UiKit.fmtQty(pr.qty) + " | " + UiKit.fmtMoney(pr.sellPrice) + ")");
+        for (Models.Product pr : snapProducts) {
+            prodLabels.add(pr.name + " (متاح: " + UiKit.fmtQty(pr.qty) + " | " + UiKit.fmtMoney(pr.sellPrice) + ")");
+        }
 
         box.addView(UiKit.label(requireContext(), "اختر العميل"));
         Spinner spClient = UiKit.spinner(requireContext(), clientNames);
@@ -235,41 +243,51 @@ public class InvoicesFragment extends Fragment {
         etQty.setText("1");
         box.addView(etQty);
 
+        ScrollView sv = new ScrollView(requireContext());
+        sv.addView(box);
+
         new AlertDialog.Builder(requireContext())
                 .setTitle("إصدار فاتورة فردية جديدة")
-                .setView(box)
+                .setView(sv)
                 .setPositiveButton("حفظ وخصم من المخزن", (d, w) -> {
                     int pIdx = spProd.getSelectedItemPosition();
-                    if (pIdx < 0 || pIdx >= products.size()) return;
-                    Models.Product prod = products.get(pIdx);
+                    int cIdx = spClient.getSelectedItemPosition();
+                    if (pIdx < 0 || pIdx >= snapProducts.size() || cIdx < 0 || cIdx >= snapClients.size()) return;
+                    Models.Product prod = snapProducts.get(pIdx);
+                    Models.Client client = snapClients.get(cIdx);
                     double qty;
                     try { qty = Double.parseDouble(etQty.getText().toString().trim()); } catch (Exception e) { qty = 0; }
                     if (qty <= 0 || qty > prod.qty) {
-                        UiKit.toast(requireContext(), "⚠️ الكمية غير صالحة أو أكبر من المخزون المتاح (" + UiKit.fmtQty(prod.qty) + ")");
+                        UiKit.toast(getContext(), "⚠️ الكمية غير صالحة أو أكبر من المخزون المتاح (" + UiKit.fmtQty(prod.qty) + ")");
                         return;
                     }
-                    String clientName = clientNames.get(spClient.getSelectedItemPosition());
                     double total = qty * prod.sellPrice;
                     double profit = (prod.sellPrice - prod.buyPrice) * qty;
                     String id = "INV-" + (1000 + new Random().nextInt(9000));
                     String today = UiKit.today();
+                    long nowTs = System.currentTimeMillis();
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
 
-                    Map<String, Object> prodUpd = new HashMap<>();
-                    prodUpd.put("qty", prod.qty - qty);
-                    db.collection("products").document(prod.docId).update(prodUpd);
+                    if (prod.docId != null) {
+                        Map<String, Object> prodUpd = new HashMap<>();
+                        prodUpd.put("qty", FieldValue.increment(-qty));
+                        db.collection("products").document(prod.docId).update(prodUpd);
+                    }
 
                     Map<String, Object> inv = new HashMap<>();
                     inv.put("companyId", session.getCompanyId());
                     inv.put("id", id);
-                    inv.put("client", clientName);
+                    inv.put("client", client.name);
+                    inv.put("clientId", client.docId == null ? "" : client.docId);
                     inv.put("productCode", prod.code);
+                    inv.put("productDocId", prod.docId == null ? "" : prod.docId);
                     inv.put("productName", prod.name);
                     inv.put("qty", qty);
                     inv.put("unitPrice", prod.sellPrice);
                     inv.put("total", total);
                     inv.put("profit", profit);
                     inv.put("date", today);
+                    inv.put("createdAt", nowTs);
                     inv.put("isBatch", false);
                     inv.put("etaSubmitted", false);
                     db.collection("invoices").add(inv);
@@ -277,23 +295,35 @@ public class InvoicesFragment extends Fragment {
                     Map<String, Object> tx = new HashMap<>();
                     tx.put("companyId", session.getCompanyId());
                     tx.put("id", "TX-" + (100 + new Random().nextInt(900)));
+                    tx.put("invoiceId", id);
                     tx.put("type", "إيراد");
                     tx.put("amount", total);
+                    tx.put("clientId", client.docId == null ? "" : client.docId);
+                    tx.put("clientName", client.name);
                     tx.put("desc", "فاتورة مبيعات " + id);
                     tx.put("date", today);
+                    tx.put("createdAt", nowTs);
                     db.collection("transactions").add(tx);
 
-                    UiKit.haptic(requireContext());
-                    UiKit.toast(requireContext(), "✓ تم إصدار الفاتورة " + id + " وتحديث المخزن والخزنة");
+                    UiKit.haptic(getContext());
+                    UiKit.toast(getContext(), "✓ تم إصدار الفاتورة " + id + " وتحديث المخزن والخزنة");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
     }
 
-    private void sendEta(Models.Invoice inv) {
-        UiKit.toast(requireContext(), "⏳ جاري الإرسال لمصلحة الضرائب المصرية...");
+    private void sendEta(Models.Invoice inv, Button btnEta) {
+        btnEta.setEnabled(false);
+        btnEta.setText("⏳ ...");
+        UiKit.toast(getContext(), "⏳ جاري الإرسال لمصلحة الضرائب المصرية...");
         FirestoreRepo.submitInvoiceToEta(inv, session.getCompanyId(), (ok, msg) -> {
-            if (isAdded()) UiKit.toast(requireContext(), msg);
+            if (isAdded() && getContext() != null) {
+                if (!ok) {
+                    btnEta.setEnabled(true);
+                    btnEta.setText("🏛️ ETA");
+                }
+                UiKit.toast(getContext(), msg);
+            }
         });
     }
 
@@ -310,19 +340,26 @@ public class InvoicesFragment extends Fragment {
     private void deleteInvoice(Models.Invoice inv) {
         new AlertDialog.Builder(requireContext())
                 .setTitle("حذف الفاتورة " + inv.id)
-                .setMessage("سيتم إرجاع الكمية للمخزن وإزالة الفاتورة من السحابة.")
+                .setMessage("سيتم إرجاع الكمية للمخزن وإزالة الفاتورة وحركتها من الخزنة.")
                 .setPositiveButton("حذف", (d, w) -> {
                     FirebaseFirestore db = FirebaseFirestore.getInstance();
-                    for (Models.Product p : products) {
-                        if (p.code.equals(inv.productCode) && p.docId != null) {
-                            Map<String, Object> upd = new HashMap<>();
-                            upd.put("qty", p.qty + inv.qty);
-                            db.collection("products").document(p.docId).update(upd);
-                            break;
+                    String targetDocId = inv.productDocId;
+                    if (targetDocId == null || targetDocId.isEmpty()) {
+                        for (Models.Product p : products) {
+                            if (p.code.equals(inv.productCode) && p.docId != null) {
+                                targetDocId = p.docId;
+                                break;
+                            }
                         }
                     }
+                    if (targetDocId != null && !targetDocId.isEmpty() && inv.qty > 0) {
+                        Map<String, Object> upd = new HashMap<>();
+                        upd.put("qty", FieldValue.increment(inv.qty));
+                        db.collection("products").document(targetDocId).update(upd);
+                    }
                     if (inv.docId != null) db.collection("invoices").document(inv.docId).delete();
-                    UiKit.toast(requireContext(), "✓ تم حذف الفاتورة وإعادة الكمية للمخزن");
+                    FirestoreRepo.deleteLinkedTransactions(session.getCompanyId(), null, inv.id);
+                    UiKit.toast(getContext(), "✓ تم حذف الفاتورة وإعادة الكمية للمخزن وتحديث الخزنة");
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();

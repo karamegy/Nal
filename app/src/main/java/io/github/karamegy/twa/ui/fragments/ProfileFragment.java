@@ -29,6 +29,7 @@ import io.github.karamegy.twa.core.SessionManager;
 import io.github.karamegy.twa.core.UiKit;
 import io.github.karamegy.twa.data.FirestoreRepo;
 import io.github.karamegy.twa.data.Models;
+import io.github.karamegy.twa.ui.MainActivity;
 
 public class ProfileFragment extends Fragment {
 
@@ -67,13 +68,20 @@ public class ProfileFragment extends Fragment {
         Button btnSave = UiKit.button(requireContext(), "💾 حفظ الاسم وتحديث السحابة", UiKit.C_PRIMARY);
         btnSave.setOnClickListener(v -> {
             String n = etName.getText().toString().trim();
-            if (n.isEmpty()) return;
+            if (n.isEmpty()) {
+                UiKit.toast(getContext(), "⚠️ أدخل اسم المسؤول أولاً");
+                return;
+            }
             session.setAdminName(n);
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).refreshSessionHeader();
+            }
             Map<String, Object> m = new HashMap<>();
             m.put("companyId", session.getCompanyId());
             m.put("name", n);
             m.put("updatedAt", UiKit.today());
-            FirebaseFirestore.getInstance().collection("accounts").document(session.getCompanyId()).set(m, SetOptions.merge());
+            FirebaseFirestore.getInstance().collection("accounts")
+                    .document(session.getAccountDocId()).set(m, SetOptions.merge());
             UiKit.toast(requireContext(), "✓ تم حفظ الاسم سحابياً بنجاح");
         });
         b1.addView(btnSave);
@@ -94,9 +102,23 @@ public class ProfileFragment extends Fragment {
 
         LinearLayout acts = UiKit.row(requireContext());
         Button btnCopy = UiKit.smallButton(requireContext(), "📋 نسخ الموجز", UiKit.C_PRIMARY, Color.WHITE);
-        btnCopy.setOnClickListener(v -> UiKit.copyText(requireContext(), etSummary.getText().toString()));
+        btnCopy.setOnClickListener(v -> {
+            String txt = etSummary.getText().toString().trim();
+            if (txt.isEmpty()) {
+                UiKit.toast(getContext(), "⚠️ اضغط توليد الموجز المالي أولاً");
+                return;
+            }
+            UiKit.copyText(requireContext(), txt);
+        });
         Button btnShare = UiKit.smallButton(requireContext(), "💬 مشاركة واتساب", UiKit.C_EMERALD, Color.WHITE);
-        btnShare.setOnClickListener(v -> UiKit.shareText(requireContext(), "موجز EIDCO", etSummary.getText().toString()));
+        btnShare.setOnClickListener(v -> {
+            String txt = etSummary.getText().toString().trim();
+            if (txt.isEmpty()) {
+                UiKit.toast(getContext(), "⚠️ اضغط توليد الموجز المالي أولاً");
+                return;
+            }
+            UiKit.shareText(requireContext(), "موجز EIDCO", txt);
+        });
         acts.addView(btnCopy);
         acts.addView(btnShare);
         b2.addView(acts);
@@ -112,10 +134,14 @@ public class ProfileFragment extends Fragment {
 
     private void generateSummary() {
         double sales = 0, profits = 0, inc = 0, exp = 0;
-        for (Models.Invoice i : invoices) { sales += i.total; profits += i.profit; }
+        for (Models.Invoice i : invoices) {
+            if (Models.isCancelledInvoice(i)) continue;
+            sales += i.total;
+            profits += i.profit;
+        }
         for (Models.TransactionItem t : transactions) {
-            if ("إيراد".equals(t.type)) inc += t.amount;
-            else if ("مصروف".equals(t.type)) exp += t.amount;
+            if (Models.isIncomeType(t.type)) inc += t.amount;
+            else if (Models.isExpenseType(t.type)) exp += t.amount;
         }
         String sum = "📊 *موجز أعمال منظومة EIDCO*\n"
                 + "👤 المدير المسؤول: " + etName.getText().toString().trim() + "\n"

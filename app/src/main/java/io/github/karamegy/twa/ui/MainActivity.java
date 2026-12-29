@@ -1,7 +1,10 @@
 package io.github.karamegy.twa.ui;
 
+import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.MenuItem;
 import android.view.View;
@@ -9,15 +12,20 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentTransaction;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.navigation.NavigationView;
@@ -53,6 +61,9 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     private SessionManager session;
     private final List<String> rssNews = new ArrayList<>();
 
+    private final ActivityResultLauncher<String> notifPermLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {});
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -70,7 +81,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         tvRssTicker = findViewById(R.id.tvRssTicker);
         tvCompanyBanner = findViewById(R.id.tvCompanyBanner);
 
-        // حل مشكلة تداخل شريط الساعة وأزرار التنقل في Android 15/16 (SDK 36 Edge-to-Edge)
+        // حل شامل لتداخل شريط الساعة وفتحة الكاميرا وأزرار التنقل ولوحة المفاتيح في Android 15/16 (SDK 36)
         View rssBar = findViewById(R.id.rssBar);
         View fragBox = findViewById(R.id.fragmentContainer);
         View fabTv = findViewById(R.id.btnFloatingTv);
@@ -79,16 +90,19 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         int baseFabMargin = UiKit.dp(this, 18);
 
         ViewCompat.setOnApplyWindowInsetsListener(drawerLayout, (v, insets) -> {
-            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            int bottomInset = Math.max(sys.bottom, ime.bottom);
             if (rssBar != null) {
-                rssBar.setPadding(basePadH, basePadV + sys.top, basePadH, basePadV);
+                rssBar.setPadding(basePadH + sys.left, basePadV + sys.top, basePadH + sys.right, basePadV);
             }
             if (fragBox != null) {
-                fragBox.setPadding(0, 0, 0, sys.bottom);
+                fragBox.setPadding(sys.left, 0, sys.right, bottomInset);
             }
             if (fabTv != null && fabTv.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) fabTv.getLayoutParams();
                 lp.bottomMargin = baseFabMargin + sys.bottom;
+                lp.setMarginEnd(baseFabMargin + sys.right);
                 fabTv.setLayoutParams(lp);
             }
             if (navView != null) {
@@ -99,20 +113,15 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
 
         setSupportActionBar(toolbar);
         ActionBarDrawerToggle toggle = new ActionBarDrawerToggle(
-                this, drawerLayout, toolbar, android.R.string.ok, android.R.string.cancel);
+                this, drawerLayout, toolbar, R.string.drawer_open, R.string.drawer_close);
         drawerLayout.addDrawerListener(toggle);
         toggle.syncState();
 
         navView.setNavigationItemSelectedListener(this);
         navView.getMenu().setGroupVisible(R.id.group_founder, session.isFounder());
 
-        View header = navView.getHeaderView(0);
-        if (header != null) {
-            ((TextView) header.findViewById(R.id.navHeaderAdmin)).setText(session.getAdminName());
-            ((TextView) header.findViewById(R.id.navHeaderCompany)).setText(session.getCompanyId());
-        }
+        refreshSessionHeader();
 
-        tvCompanyBanner.setText("معرف الشركة: " + session.getCompanyId() + " • " + session.getAdminName());
         findViewById(R.id.btnQuickLock).setOnClickListener(v -> lockAndExit());
         fabTv.setOnClickListener(v -> {
             UiKit.haptic(this);
@@ -125,11 +134,51 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         tvRssTicker.setSelected(true);
         findViewById(R.id.btnAddRss).setOnClickListener(v -> openAddNewsDialog());
 
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    drawerLayout.closeDrawer(GravityCompat.START);
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
+
+        requestNotificationPermissionIfNeeded();
+
+        final boolean shouldLoadDefault = (savedInstanceState == null);
         FirestoreRepo.ensureSignedIn(() -> {
-            if (savedInstanceState == null) {
+            if (shouldLoadDefault && !isFinishing() && !isDestroyed()) {
                 openSection(R.id.nav_dashboard);
             }
         });
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        }
+    }
+
+    public void refreshSessionHeader() {
+        if (navView != null) {
+            View header = navView.getHeaderView(0);
+            if (header != null) {
+                TextView tvAdm = header.findViewById(R.id.navHeaderAdmin);
+                TextView tvCid = header.findViewById(R.id.navHeaderCompany);
+                if (tvAdm != null) tvAdm.setText(session.getAdminName());
+                if (tvCid != null) tvCid.setText(session.getCompanyId());
+            }
+            navView.getMenu().setGroupVisible(R.id.group_founder, session.isFounder());
+        }
+        if (tvCompanyBanner != null) {
+            tvCompanyBanner.setText("معرف الشركة: " + session.getCompanyId() + " • " + session.getAdminName());
+        }
     }
 
     public void updateRssDynamic(String headline) {
@@ -167,6 +216,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     }
 
     public void openSection(int menuId) {
+        if (isFinishing() || isDestroyed()) return;
         Fragment f = null;
         String title = "EIDCO Business OS";
 
@@ -182,7 +232,14 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         else if (menuId == R.id.nav_chat) { f = new ChatFragment(); title = "الشات والاتصالات"; }
         else if (menuId == R.id.nav_intelligence) { f = new IntelligenceFragment(); title = "مركز الذكاء والتعلم"; }
         else if (menuId == R.id.nav_profile) { f = new ProfileFragment(); title = "الملف الشخصي"; }
-        else if (menuId == R.id.nav_admin_panel) { f = new AdminPanelFragment(); title = "إدارة الحسابات والشكاوى"; }
+        else if (menuId == R.id.nav_admin_panel) {
+            if (!session.isFounder()) {
+                UiKit.toast(this, "⚠️ هذه اللوحة مخصصة للمدير المؤسس فقط");
+                return;
+            }
+            f = new AdminPanelFragment();
+            title = "إدارة الحسابات والشكاوى";
+        }
         else if (menuId == R.id.nav_settings) { f = new SettingsFragment(); title = "الإعدادات والنسخ"; }
         else if (menuId == R.id.nav_tv) { startActivity(new Intent(this, TvActivity.class)); return; }
         else if (menuId == R.id.nav_remote) { startActivity(new Intent(this, RemoteActivity.class)); return; }
@@ -191,9 +248,13 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         if (f != null) {
             toolbar.setTitle(title);
             navView.setCheckedItem(menuId);
-            getSupportFragmentManager().beginTransaction()
-                    .replace(R.id.fragmentContainer, f)
-                    .commit();
+            FragmentTransaction tx = getSupportFragmentManager().beginTransaction()
+                    .replace(R.id.fragmentContainer, f);
+            if (getSupportFragmentManager().isStateSaved()) {
+                tx.commitAllowingStateLoss();
+            } else {
+                tx.commit();
+            }
         }
     }
 
@@ -212,14 +273,5 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         openSection(item.getItemId());
         drawerLayout.closeDrawer(GravityCompat.START);
         return true;
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-            drawerLayout.closeDrawer(GravityCompat.START);
-        } else {
-            super.onBackPressed();
-        }
     }
 }

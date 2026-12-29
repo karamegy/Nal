@@ -955,9 +955,9 @@
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             ${recentFleet.map(f => `
-                                <div onclick="window.showDetailModal('مركبة: ${f.driverName || f.vehicleName}', 'الموقع: ${f.location || f.address || 'تتبع GPS'}<br>الهاتف: ${f.phone || 'N/A'}')" class="bg-slate-900/90 border border-slate-800 p-2.5 rounded-xl flex items-center justify-between shadow cursor-pointer hover:border-purple-400 transition">
+                                <div onclick="window.showDetailModal('مركبة: ${f.name || f.driverName || f.vehicleName || 'مركبة الأسطول'}', 'الموقع: ${f.location || f.address || 'تتبع GPS'}<br>الهاتف: ${f.phone || 'N/A'}')" class="bg-slate-900/90 border border-slate-800 p-2.5 rounded-xl flex items-center justify-between shadow cursor-pointer hover:border-purple-400 transition">
                                     <div class="truncate pl-1">
-                                        <div class="text-xs font-black text-white truncate">${f.driverName || f.vehicleName || 'مركبة الأسطول'}</div>
+                                        <div class="text-xs font-black text-white truncate">${f.name || f.driverName || f.vehicleName || 'مركبة الأسطول'}</div>
                                         <div class="text-[9px] text-slate-400 truncate">${f.location || f.address || 'تتبع GPS...'}</div>
                                     </div>
                                     <span class="bg-emerald-950 text-emerald-400 border border-emerald-800 px-1.5 py-0.5 rounded-md text-[8px] font-bold shrink-0">GPS LIVE</span>
@@ -1022,10 +1022,10 @@
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             ${recentTrans.map(t => `
-                                <div onclick="window.showDetailModal('معاملة: ${t.type || 'حركة'}', 'المبلغ: ${t.amount || 0} ج.م<br>البيان: ${t.notes || t.description || 'N/A'}')" class="bg-slate-900/90 border border-slate-800 p-2.5 rounded-xl space-y-0.5 shadow cursor-pointer hover:border-emerald-400 transition">
+                                <div onclick="window.showDetailModal('معاملة: ${t.type || 'حركة'}', 'المبلغ: ${t.amount || 0} ج.م<br>البيان: ${t.desc || t.notes || t.description || 'N/A'}')" class="bg-slate-900/90 border border-slate-800 p-2.5 rounded-xl space-y-0.5 shadow cursor-pointer hover:border-emerald-400 transition">
                                     <div class="flex justify-between items-center text-xs font-black text-white">
-                                        <span>${t.notes || t.description || 'معاملة مالية'}</span>
-                                        <span class="${t.type === 'إيراد' ? 'text-emerald-400' : 'text-rose-400'} mono-font">${t.type === 'إيراد' ? '+' : '-'}${t.amount || 0} ج.م</span>
+                                        <span>${t.desc || t.notes || t.description || 'معاملة مالية'}</span>
+                                        <span class="${t.type === 'إيراد' || t.type === 'income' ? 'text-emerald-400' : (t.type === 'آجل' ? 'text-amber-400' : 'text-rose-400')} mono-font">${t.type === 'إيراد' || t.type === 'income' ? '+' : (t.type === 'آجل' ? '' : '-')}${t.amount || 0} ج.م</span>
                                     </div>
                                     <div class="text-[9px] text-slate-400 font-mono">${t.date || 'اليوم'} • ${t.type || 'مالي'}</div>
                                 </div>
